@@ -167,7 +167,15 @@
     return { days, weeks };
   }
 
-  const M = { STAGES, monday, firstSunday, whoMonth, whoScore, handoff, DAILY, WEEKLY, rank, iso, t, dayOf, addDays, effective, products, productAt, derive, gradeOnDay, last24 };
+  // Days with any medicine logged, counted like the PC report ("dosed" in headachelog.py): by the 4 am day a dose was taken on, whatever the product.
+  // from: set when the log is younger than the window, so a low number isn't mistaken for four quiet weeks.
+  function doseDays(d, today, n) {
+    const start = addDays(today, 1 - n), days = new Set(d.doses.map(x => dayOf(x.at)).filter(x => x >= start && x <= today));
+    const first = d.doses.map(x => dayOf(x.at)).concat(d.episodes.map(e => dayOf(iso(e.start))), Object.keys(d.checks)).sort()[0];
+    return { days: days.size, from: !first ? today : first > start ? first : null };
+  }
+
+  const M = { STAGES, doseDays, monday, firstSunday, whoMonth, whoScore, handoff, DAILY, WEEKLY, rank, iso, t, dayOf, addDays, effective, products, productAt, derive, gradeOnDay, last24 };
   root.HLModel = M;
   if (typeof module !== 'undefined') module.exports = M;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

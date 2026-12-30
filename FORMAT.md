@@ -30,3 +30,6 @@ Line 1: `format` ("wellness", earlier "headache-log"), `v` (format version), `ap
 
 ## Copy for the training tracker
 Not part of the log. localStorage `well_daily_v1` = `{v: 1, updated, days: {date: answers}, weeks: {monday: answers}}`, the last 120 days, worked out again from the entries at every start, after every save and before switching to Training. Only the fields of `morning` and `weekly`. A day that was never answered is left out. A day whose check was deleted stays in with every answer null, so the tracker lets go of it.
+
+## Note from the training tracker
+localStorage `trk_home_v1`, written by the tracker (its MAINTAINING.md has the format) and only read here, for the Training button and the backup line. If it is missing or not as expected, only those details are left out.

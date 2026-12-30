@@ -10,3 +10,5 @@ Wellness carries on from Headache Log 1.1.0 (never published) at its own address
 - The wording, scale and start day of every question are kept in the log
 - Keeps a copy of the morning check and weekly check-in for the training tracker (`well_daily_v1`). Nothing else goes in it
 - One home-screen icon for Wellness and Training
+- Today screen: large buttons for the morning check, the bedtime check and Training, the one that is due first; Headache and Medicine open pages of their own; days with a painkiller in the last 28; what the tracker says about its week (`trk_home_v1`, only read); a backup line
+- Opens straight into Training while a workout is going on (the session timer runs), wherever you left; no longer after a finished one

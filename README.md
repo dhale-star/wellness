@@ -11,7 +11,7 @@ A private log for headaches, medicines and short check-ins, with the training tr
 | `room.js`, `one/` | One home-screen icon shared with `../training-tracker/` |
 | `sw.js` | Keeps the app available offline |
 | `FORMAT.md` | How the data is stored |
-| `tests/` | `test_app.py`, `test_room.py`, `test_well.py` (need playwright). Not published |
+| `tests/` | `test_app.py`, `test_room.py`, `test_well.py`, `test_home.py` (need playwright). Not published |
 
 On a release: the same version in `store.js`, `sw.js` and `CHANGELOG.md`. Publish the tracker first when both change.
 
