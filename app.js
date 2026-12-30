@@ -654,7 +654,8 @@
     if (Store.pending) { toast('Not switched: an entry isn’t saved yet. Try again, or export first'); return; }
     if (!writeCopy() && !warned) { warned = true; toast('Training may show older answers: the phone won’t store the new ones. Tap again to go anyway'); return; }
     toast('Opening Training…');
-    if (!await window.Room.training()) toast('Open Training once with a connection first');
+    if (await window.Room.training()) return true;
+    toast('Open Training once with a connection first');
   }
   function render() {
     d = M.derive(Store.events);
@@ -683,7 +684,17 @@
   })();
   let worker = null;
   const checkCopy = () => { if (worker && worker.active) { worker.active.postMessage('check-offline-copy'); worker.update().catch(() => {}); } };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (one && window.Room.live() && ui.tab === 'log' && !ui.page && !ui.sheet && Store.loaded && !Store.unsaved) { toTraining(); return; } Store.refresh(); if (ui.seen !== today()) { ui.seen = today(); ui.page = null; ui.tab = 'log'; } closeOld(true); if (!ui.sheet) render(); checkCopy(); } });
+  const back = () => { Store.refresh(); if (ui.seen !== today()) { ui.seen = today(); ui.page = null; ui.tab = 'log'; } closeOld(true); if (!ui.sheet) render(); checkCopy(); };
+  // During a workout, coming back to the Today screen opens Training. That can take a few seconds on a weak signal, so taps wait until then:
+  // otherwise a form opened in the meantime would vanish. If Training doesn't open, this page carries on as after any other return.
+  let leaving = false;                                     // not root.inert: an open form sets that too
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || leaving) return;
+    if (!(one && window.Room.live() && ui.tab === 'log' && !ui.page && !ui.sheet && Store.loaded && !Store.unsaved)) { back(); return; }
+    leaving = root.inert = true;
+    try { if (await toTraining()) { await new Promise(r => setTimeout(r, 5000)); window.stop(); } } finally { leaving = false; root.inert = !!ui.sheet; }
+    back();
+  });
   setInterval(() => { if (document.visibilityState !== 'visible') return; closeOld(false); if (!ui.sheet) render(); }, 60000);
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller;
