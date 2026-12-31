@@ -1,12 +1,12 @@
 {
   "id": "/wellness/",
-  "name": "Wellness trial",
-  "short_name": "Trial",
+  "name": "Wellness",
+  "short_name": "Wellness",
   "start_url": "./?one=1",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#0E100E",
-  "theme_color": "#0E100E",
+  "background_color": "#101215",
+  "theme_color": "#101215",
   "icons": [
     {
       "src": "icons/icon-192.png",

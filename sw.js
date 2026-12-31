@@ -1,6 +1,6 @@
 // Service worker: keeps the app itself available offline.
 // Raise VERSION on every release (it must match APP in store.js) so phones pick up the new files.
-const VERSION = '0.9.0';
+const VERSION = '1.0.0';
 const PREFIX = 'wellness-';
 const CACHE = PREFIX + VERSION;
 const SHELL = ['./', 'index.html', 'styles.css', 'room.js', 'questions.js', 'model.js', 'store.js', 'app.js', 'manifest.webmanifest',

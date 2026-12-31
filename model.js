@@ -60,21 +60,23 @@
   const minute = ms => Math.floor(ms / 6e4) * 6e4;
   function buildEpisode(start, kids, doses) {
     const line = [start].concat(kids.filter(k => LINE.has(k.type))).sort(byAt);
-    const acts = [t(start.at)].concat(kids.filter(k => k.type === 'episode_stage' || k.type === 'episode_reopen' || k.type === 'episode_still').map(k => t(k.at)), doses.filter(k => k.reason === 'headache').map(k => t(k.at)));
+    const actIso = [start.at].concat(kids.filter(k => k.type === 'episode_stage' || k.type === 'episode_reopen' || k.type === 'episode_still').map(k => k.at), doses.filter(k => k.reason === 'headache').map(k => k.at)), acts = actIso.map(t);
     const ep = { id: start.id, start: t(start.at), startIso: start.at, side: null, woke: !!start.woke, open: true,
-      stage: start.stage, max: start.stage, end: null, endIso: null, precision: null, segments: [], line, onset: start, maxSince: start.stage };
+      stage: start.stage, max: start.stage, end: null, endIso: null, precision: null, endedIso: null, segments: [], line, onset: start, maxSince: start.stage };
     let cur = null, painBack = 0;
-    const close = to => { if (cur) { cur.to = Math.max(cur.from, to); ep.segments.push(cur); cur = null; } };
+    // toIso keeps the clock time where it happened, so a headache's days stay the same after travelling.
+    const close = (to, at) => { if (cur) { cur.to = Math.max(cur.from, to); cur.toIso = to < cur.from ? cur.iso : at; ep.segments.push(cur); cur = null; } };
     for (const e of line) {
       if (e.type === 'episode_start' || e.type === 'episode_reopen') { ep.onset = e; ep.maxSince = e.stage; if (e.side) ep.side = e.side; } // side belongs to each start or return; the newest known one is shown
       if (e.type === 'episode_end') {
         if (!ep.open) continue;
         // An unknown end counts only up to the last thing that was logged about it.
         const at = t(e.at), past = acts.filter(x => x <= at), to = e.precision === 'unknown' && past.length ? Math.max.apply(null, past) : at;
-        close(to); ep.open = false; ep.end = to; ep.endIso = e.at; ep.precision = e.precision || 'exact'; ep.endId = e.id; ep.endMs = e.ms;
+        const toIso = to === at ? e.at : actIso[acts.indexOf(to)];
+        close(to, toIso); ep.open = false; ep.end = to; ep.endIso = e.at; ep.endedIso = toIso; ep.precision = e.precision || 'exact'; ep.endId = e.id; ep.endMs = e.ms;
       } else {
-        close(t(e.at)); cur = { from: t(e.at), to: null, stage: e.stage, iso: e.at };
-        ep.open = true; ep.stage = e.stage; ep.end = null; ep.endIso = null; ep.precision = null; ep.endId = null;
+        close(t(e.at), e.at); cur = { from: t(e.at), to: null, toIso: null, stage: e.stage, iso: e.at };
+        ep.open = true; ep.stage = e.stage; ep.end = null; ep.endIso = null; ep.endedIso = null; ep.precision = null; ep.endId = null;
         if (rank(e.stage) > rank(ep.max)) ep.max = e.stage;
         if (rank(e.stage) > rank(ep.maxSince)) ep.maxSince = e.stage;
         if (rank(e.stage) >= 1 && ep.onset.type === 'episode_reopen') painBack = Math.max(painBack, ep.onset.ms);
@@ -114,10 +116,13 @@
     const episodes = starts.map(s => buildEpisode(s, kids.get(s.id), taken.get(s.id))).sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
     const relief = {};
     for (const e of live) if (e.type === 'relief') relief[e.dose] = e.value; // live is in saved order, so the newest wins
+    // Morning checks that ever held an answer the training tracker knows. One that only ever held the wake-ups means nothing there.
+    const has = x => !!x && DAILY.some(f => x[f] != null && x[f] !== ''), shared = new Set();
+    for (const e of events) if (e.type === 'morning' ? has(e) : e.type === 'correction' && has(e.set)) shared.add(e.type === 'morning' ? e.id : e.target);
     const checks = {}, mornings = {}, weeks = {}, who5 = {};
     for (const e of live) if (e.type === 'bedtime') checks[e.day] = e; else if (e.type === 'morning') mornings[e.day] = e; else if (e.type === 'weekly') weeks[e.week] = e; else if (e.type === 'who5') who5[e.month] = e;
     return {
-      all, live, episodes, relief, checks, mornings, weeks, who5, products: products(live), doses,
+      all, live, shared, episodes, relief, checks, mornings, weeks, who5, products: products(live), doses,
       markers: live.filter(e => e.type === 'marker').sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : byMs(a, b)),
       open: episodes.filter(e => e.open).pop() || null
     };
@@ -127,7 +132,7 @@
   function gradeOnDay(ep, day, nowMs) {
     let best = -1;
     for (const s of ep.segments) {
-      const from = dayOf(s.iso), to = dayOf(iso(s.to === null ? nowMs : s.to));
+      const from = dayOf(s.iso), to = dayOf(s.to === null ? iso(nowMs) : s.toIso);
       if (from <= day && day <= to) best = Math.max(best, rank(s.stage));
     }
     return best < 0 ? null : STAGES[best];
@@ -156,12 +161,16 @@
   // Only the morning check and the weekly check-in, in the tracker's own field names. Nothing else may ever go in here: it ends up in the training export.
   // A day that was never answered is left out. A day whose check was deleted stays in with every answer empty, because the tracker
   // keeps its old values for a day that isn't there, and an answer taken back has to be taken back there too.
+  // The wake-ups (morning.wakeups) stay out: a day with only that answer is left out, as if it was never answered.
   const DAILY = ['sleep_h', 'sleep_q', 'rested', 'sore', 'stress', 'mot', 'act_min', 'z2_min', 'note'], WEEKLY = ['bw_kg', 'arm_l_cm', 'chest_cm', 'waist_cm', 'thigh_l_cm', 'note'];
-  function handoff(d, today) {
+  // gone: the days and weeks that were erased here. They stay in with every answer empty too, until they are answered again.
+  function handoff(d, today, gone) {
     const from = addDays(today, -119), days = {}, weeks = {}, isDay = x => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x);
     const row = (e, F) => Object.fromEntries(F.map(f => { const v = e && e[f]; return [f, f === 'note' ? (typeof v === 'string' && v.trim() ? v : null) : (typeof v === 'number' && isFinite(v) ? v : null)]; }));
+    for (const k of (gone && gone.days) || []) if (isDay(k) && k >= from) days[k] = row(null, DAILY);
+    for (const k of (gone && gone.weeks) || []) if (isDay(k) && addDays(k, 6) >= from) weeks[k] = row(null, WEEKLY);
     for (const e of d.all) {
-      if (e.type === 'morning' && isDay(e.day) && e.day >= from) days[e.day] = row(d.mornings[e.day], DAILY);
+      if (e.type === 'morning' && d.shared.has(e.id) && isDay(e.day) && e.day >= from) days[e.day] = row(d.mornings[e.day], DAILY);
       if (e.type === 'weekly' && isDay(e.week) && addDays(e.week, 6) >= from) weeks[e.week] = row(d.weeks[e.week], WEEKLY);
     }
     return { days, weeks };

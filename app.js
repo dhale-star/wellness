@@ -37,10 +37,10 @@
   const label = (list, k) => (list.find(x => x[0] === k) || [k, k])[1];
   const mg = n => Math.round(n).toLocaleString('en-CA') + ' mg';
 
-  function toast(msg, act, fn, top) {
+  function toast(msg, act, fn, top, ms) {
     document.querySelectorAll('.toast').forEach(x => x.remove()); clearTimeout(ui.toastTimer);
     const el = h('div', { class: 'toast' + (top || ui.sheet ? ' top' : ''), role: 'status' }, h('span', { text: msg }), act ? h('button', { type: 'button', text: act, onclick: () => { el.remove(); fn(); } }) : null);
-    document.body.append(el); ui.toastTimer = setTimeout(() => el.remove(), act ? 9000 : 3200);
+    document.body.append(el); ui.toastTimer = setTimeout(() => el.remove(), ms || (act ? 9000 : 3200));
   }
   // Every save goes through here, so "Saved" is only ever said once the phone has stored it.
   // If storing fails, the entry waits in memory under the red warning, so forms still close: saving twice would log it twice.
@@ -59,7 +59,21 @@
     paint(); box.paint = paint; return box;
   }
   let gid = 0;
-  const group = (title, ...kids) => { const id = 'g' + (++gid), el = h('div', { class: 'group' }, title ? h('h3', { id, text: title }) : null, kids); if (title) el.querySelectorAll('.opts').forEach(o => o.setAttribute('aria-labelledby', id)); return el; };
+  // A longer remark in brackets at the end of a label is set smaller. The words stay the same.
+  const lab = t => { const m = /^(.*\S )(\([^()]{6,}\))$/.exec(t); return m ? [m[1], h('span', { class: 'aside', text: m[2] })] : [t]; };
+  const group = (title, ...kids) => { const id = 'g' + (++gid), el = h('div', { class: 'group' }, title ? h('h3', { id }, lab(title)) : null, kids); if (title) el.querySelectorAll('.opts').forEach(o => o.setAttribute('aria-labelledby', id)); return el; };
+  const withClass = (el, c) => { el.classList.add(c); return el; };
+  // The progress strip over a check: one part per question, green when answered, bright blue for the next one. get: [[element, answered], …] as shown now.
+  function strip(get, what) {
+    const el = h('div', { class: 'strip', role: 'img' });
+    el.paint = () => {
+      const all = get(), next = all.findIndex(x => !x[1]), n = all.filter(x => x[1]).length;
+      el.setAttribute('aria-label', n + ' of ' + all.length + ' ' + what);
+      el.replaceChildren(...all.map((x, i) => h('span', { class: x[1] ? 'ok' : i === next ? 'next' : null })));
+      all.forEach((x, i) => { x[0].classList.toggle('done', x[1]); x[0].classList.toggle('next', i === next); });
+    };
+    el.paint(); return el;
+  }
   const toggleIn = (arr, k) => { const i = arr.indexOf(k); if (i < 0) arr.push(k); else arr.splice(i, 1); };
 
   // Choose a time: quick chips plus an exact picker. st[key] is a time, null (not chosen yet) or 'now', which keeps moving until it's saved.
@@ -81,7 +95,7 @@
     closeSheet(true); o = o || {};
     const close = h('button', { type: 'button', class: 'link', text: o.closeText || 'Cancel', onclick: () => { closeSheet(); o.onclose && o.onclose(); } });
     const wrap = h('div', { class: 'wrap', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('div', { class: 'shade' }),
-      h('div', { class: 'sheet' }, h('div', { class: 'sheet-head' }, h('h2', { text: title }), close), h('div', { class: 'sheet-body' + (o.wide ? ' wide' : '') }, body), foot ? h('div', { class: 'sheet-foot' }, foot) : null));
+      h('div', { class: 'sheet' + (o.full ? ' full' : '') }, h('div', { class: 'sheet-head' }, h('div', { class: 'sheet-top' }, h('h2', { text: title }), close), o.strip), h('div', { class: 'sheet-body' + (o.wide ? ' wide' : '') }, body), foot ? h('div', { class: 'sheet-foot' }, foot) : null));
     root.inert = true; ui.escape = () => close.click();
     document.body.append(wrap); ui.over = o.over || null; ui.touched = now(); document.body.classList.add('noscroll'); document.querySelectorAll('.toast').forEach(x => x.classList.add('top')); ui.sheet = wrap; close.focus({ preventScroll: true });
     return wrap;
@@ -92,6 +106,8 @@
   // ten quiet minutes; what was filled in stays a draft for the day it belongs to.
   document.addEventListener('input', () => { ui.touched = now(); }, true); document.addEventListener('click', () => { ui.touched = now(); }, true);
   function closeOld(back) { if (ui.sheet && ui.over && ui.over() && (back || now() - ui.touched > 6e5)) { closeSheet(); toast('A new day has started, so the earlier check was closed. Anything not saved is listed on the Today screen'); } }
+  // Folding or unfolding the phone lays the page out again: keep the field being typed in in view.
+  let wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; const f = document.activeElement; if (f && /^(INPUT|TEXTAREA)$/.test(f.tagName)) f.scrollIntoView({ block: 'center' }); });
   const dayOver = day => { const open = today(); return () => open === day && today() !== day; };
   function once(fn) { let busy = false; return async (...a) => { if (busy) return; busy = true; try { await fn(...a); } finally { busy = false; } }; }
   // A half-filled follow-up or bedtime check is kept on the phone, so closing the app loses nothing.
@@ -205,9 +221,9 @@
     const touch = () => keepDraft(key, st, old), err = h('p', { class: 'need', role: 'alert' });
     const core = opts(CORE.concat([['none', 'None of these']]), () => st.none ? ['none'] : st.core, k => {
       if (k === 'none') { st.none = !st.none; st.core = []; } else { st.none = false; toggleIn(st.core, k); } err.textContent = ''; touch(); }, '', true);
-    const worst = opts([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => [n, String(n)]), () => st.worst, k => { st.worst = st.worst === k ? null : k; touch(); }, 'scale');
+    const worst = opts([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => [n, String(n)]), () => st.worst, k => { st.worst = st.worst === k ? null : k; touch(); }, 'row figs five');
     const doses = ep.doses.map(x => { const cur = () => st.relief[x.id] !== undefined ? st.relief[x.id] : d.relief[x.id];
-      return group(doseText(x) + ', ' + clock(M.t(x.at)) + Q('relief.value').replace('{dose}', ''), opts(RELIEF, cur, k => { st.relief[x.id] = k; touch(); })); });
+      return group(doseText(x) + ', ' + clock(M.t(x.at)) + Q('relief.value').replace('{dose}', ''), opts(RELIEF, cur, k => { st.relief[x.id] = k; touch(); }, 'row')); });
     const note = h('textarea', { 'aria-label': 'Anything else', placeholder: 'Anything else you noticed', oninput: e => { st.note = e.target.value; touch(); } }); note.value = st.note;
     const parts = [h('div', { class: 'col' }, h('p', { class: 'small' }, 'Ended ' + (ep.precision === 'unknown' ? 'at an unknown time' : when(ep.end)) + '. ', h('button', { type: 'button', class: 'link', text: 'Change time', onclick: () => { const e = ep.line.find(x => x.id === ep.endId); endSheet(ep, () => { const cur = epNow(ep.id); if (cur && !cur.open) formSheet(cur); }, e); } })), group(Q('symptoms.worst'), worst), group(Q('symptoms.core'), core), doses)];
     const rest = full ? FULL.map(([g, title, list]) => { if (!st.groups[g]) st.groups[g] = [];
@@ -220,7 +236,7 @@
       for (const [id, v] of Object.entries(st.relief)) if (v !== d.relief[id]) list.push(Store.make('relief', { dose: id, value: v }));
       await save(list, 'Saved'); dropDraft(key); closeSheet();
     });
-    sheet((full ? 'About ' : 'Quick follow-up: ') + when(ep.start), parts, [err, btn('Save', 'go', saveIt)], { wide: true, closeText: ep.needsForm ? 'Later' : 'Cancel', onclose: () => { if (!ep.needsForm) dropDraft(key); } });
+    sheet((full ? 'About ' : 'Quick follow-up: ') + when(ep.start), parts, [err, btn('Save', 'go', saveIt)], { wide: true, full: true, closeText: ep.needsForm ? 'Later' : 'Cancel', onclose: () => { if (!ep.needsForm) dropDraft(key); } });
   }
   const skipForm = once(async ep => {
     const e = Store.make('symptoms', { ep: ep.id, list: ep.want, skipped: true });
@@ -263,7 +279,7 @@
     const body = [h('div', { class: 'col' },
       edit ? group('Product', opts([...d.products.values()].filter(q => !q.now.hidden || q.pid === pid).map(q => [q.pid, q.now.name]), () => st.pid, k => { st.pid = k; paint(); })) : null,
       group('How many', h('div', { class: 'step' }, btn('−', '', () => step(-1)), out, btn('+', '', () => step(1)))), info),
-    h('div', { class: 'col' }, group(Q('dose.reason'), opts(REASON, () => st.reason, k => { st.reason = k; err.textContent = ''; })), group('When', timePick(st, 'at', edit ? null : ago)))];
+    h('div', { class: 'col' }, group(Q('dose.reason'), opts(REASON, () => st.reason, k => { st.reason = k; err.textContent = ''; }, 'row')), group('When', timePick(st, 'at', edit ? null : ago)))];
     const go = once(async () => {
       if (!st.reason) { err.textContent = 'Pick what it was for.'; return; }
       if (st.at == null) { err.textContent = 'Pick a date and time.'; return; }
@@ -298,8 +314,8 @@
     });
     sheet(p ? 'Edit product' : 'Add a product', [h('div', { class: 'col' }, h('label', { class: 'field' }, 'Name on the button', name),
       group('mg in each pill, from the package', ings, other)),
-    h('div', { class: 'col' }, group('Strengths checked against the package?', opts([['y', 'Yes'], ['n', 'Not yet']], () => st.confirmed === null ? null : st.confirmed ? 'y' : 'n', k => { st.confirmed = k === 'y'; })),
-      p ? group('Show the button', opts([['y', 'Show'], ['n', 'Hide']], () => st.hidden ? 'n' : 'y', k => { st.hidden = k === 'n'; })) : null,
+    h('div', { class: 'col' }, group('Strengths checked against the package?', opts([['y', 'Yes'], ['n', 'Not yet']], () => st.confirmed === null ? null : st.confirmed ? 'y' : 'n', k => { st.confirmed = k === 'y'; }, 'row')),
+      p ? group('Show the button', opts([['y', 'Show'], ['n', 'Hide']], () => st.hidden ? 'n' : 'y', k => { st.hidden = k === 'n'; }, 'row')) : null,
       used ? group('If you changed the strengths', opts([['always', 'It was always this', 'Past doses are corrected'], ['new', 'I bought something new', 'Past doses stay as they were']], () => st.mode, k => { st.mode = k; from.hidden = k !== 'new'; err.textContent = ''; }, 'stages'), from) : null)],
     [err, btn('Save', 'go', go)], { wide: true });
   }
@@ -313,17 +329,17 @@
     const st = loadDraft(key, old) || (old ? { grade: old.grade, tight: old.tight, side: old.side, place: old.place, work: old.work, game: old.game, mood: old.mood == null ? null : old.mood, note: old.note || '', after: clone(old.after) || null } : { grade: pre, tight: null, side: null, place: null, work: null, game: null, mood: null, note: '', after: null });
     if (st.mood === undefined) st.mood = null;
     if (!old && pre && (!st.grade || M.rank(st.grade) < M.rank(pre))) st.grade = pre;
-    const touch = () => { err.textContent = ''; keepDraft(key, st, old); }, err = h('p', { class: 'need', role: 'alert' });
+    let line = null; const touch = () => { err.textContent = ''; keepDraft(key, st, old); if (line) line.paint(); }, err = h('p', { class: 'need', role: 'alert' });
     const open = d.open; let settled = !open || (late && M.dayOf(open.onset.at) > day);
     const ask = !settled ? h('div', { class: 'card live span' }, h('h2', { text: 'You had one ' + (open.onset.type === 'episode_reopen' ? 'come back ' : 'start ') + when(M.t(open.onset.at)) + '. What happened?' }),
       h('div', { class: 'stack' }, btn('Still going', '', once(async () => { await save(Store.make('episode_still', { ep: open.id, at: stepTime(open) }), 'Still going. It stays open overnight'); settled = true; ask.remove(); err.textContent = ''; })),
         btn('It ended', '', () => endSheet(open, () => checkSheet(day))), btn('Not sure', '', once(async () => {
           await save(Store.make('episode_end', { ep: open.id, at: stepTime(open), precision: 'unknown' }), 'Ended, time unknown'); settled = true; ask.remove(); err.textContent = ''; })))) : null;
-    const prev = M.addDays(day, -1), rough = d.episodes.find(e => !e.open && M.rank(e.max) >= 2 && M.dayOf(M.iso(e.end)) === prev);
+    const prev = M.addDays(day, -1), rough = d.episodes.find(e => !e.open && M.rank(e.max) >= 2 && M.dayOf(e.endedIso) === prev);
     if (rough && !(old && st.after) && (!st.after || st.after.ep !== rough.id)) st.after = { ep: rough.id, signs: null };
     if (!rough && !old) st.after = null;
-    const sideBox = group(Q('bedtime.side'), opts(SIDE, () => st.side, k => { st.side = k; touch(); })), workBox = group(Q('bedtime.work'), opts(WORK, () => st.work, k => { st.work = k; touch(); }));
-    const anchor = h('p', { class: 'small muted' });
+    const sideBox = group(Q('bedtime.side'), opts(SIDE, () => st.side, k => { st.side = k; touch(); }, 'row')), workBox = group(Q('bedtime.work'), opts(WORK, () => st.work, k => { st.work = k; touch(); }, 'row figs'));
+    const anchor = h('p', { class: 'small muted anchor' });
     const paint = () => { sideBox.hidden = !st.tight; workBox.hidden = st.place === 'off'; const a = st.tight == null ? null : [10, 7, 5, 3, 0].find(x => x <= st.tight); anchor.textContent = a == null ? '0 nothing · 3 noticeable · 5 distracting · 7 hard to ignore · 10 worst ever' : st.tight + ': ' + (a === st.tight ? '' : 'a bit more than ') + ANCHOR[a].toLowerCase(); };
     const note = h('textarea', { 'aria-label': 'Anything unusual', placeholder: HELP('bedtime.note'), oninput: e => { st.note = e.target.value; keepDraft(key, st, old); } }); note.value = st.note;
     paint();
@@ -334,22 +350,30 @@
       if (!old || old.mood !== undefined || st.mood !== null) f.mood = st.mood;       // an older check that never had the question stays that way
       await save(old ? fix(old.id, f) : Store.make('bedtime', Object.assign({ late }, f)), 'Check saved', old ? null : 'Export now', () => exportSheet()); dropDraft(key); closeSheet();
     });
-    sheet('Check for ' + new Date(day + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' }), [ask,
-      h('div', { class: 'col' }, group(Q('bedtime.grade'), opts(GRADE, () => st.grade, k => { st.grade = k; touch(); }), logged && logged !== 'tight' ? h('p', { class: 'small muted', text: 'You logged a ' + logged + ' one.' }) : null),
-        group(Q('bedtime.tight'), opts([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => [x, String(x)]), () => st.tight, k => { st.tight = k; paint(); touch(); }, 'scale'), anchor), sideBox,
-        rough ? group(Q('bedtime.after').replace('{worst}', rough.max), opts(AFTER.concat([['none', 'Normal']]), () => st.after.signs === null ? [] : st.after.signs.length ? st.after.signs : ['none'], k => { if (k === 'none') st.after.signs = []; else { if (!st.after.signs) st.after.signs = []; toggleIn(st.after.signs, k); if (!st.after.signs.length) st.after.signs = null; } touch(); }, '', true)) : null),
-      h('div', { class: 'col' }, group(Q('bedtime.place'), opts(PLACE, () => st.place, k => { st.place = k; paint(); touch(); })), workBox,
-        group(Q('bedtime.game'), opts(GAME, () => st.game, k => { st.game = k; touch(); })), group(Q('bedtime.mood'), scoreRow(st, 'mood', touch), h('p', { class: 'small muted', text: HELP('bedtime.mood') })), group(Q('bedtime.note'), note))],
-    [err, btn(old ? 'Save changes' : 'Save', 'go', go), old ? btn('Delete this check', 'warn', () => { dropDraft(key); remove(old.id, 'Check deleted'); }) : late && hasDraft(key) ? btn('Discard what I started', 'warn', () => { dropDraft(key); closeSheet(); }) : null], { wide: true, closeText: old ? 'Cancel' : 'Close', over: dayOver(day), onclose: () => { if (old) dropDraft(key); } });
+    const grade = group(Q('bedtime.grade'), opts(GRADE, () => st.grade, k => { st.grade = k; touch(); }, 'row'), logged && logged !== 'tight' ? h('p', { class: 'small muted', text: 'You logged a ' + logged + ' one.' }) : null);
+    const tight = group(Q('bedtime.tight'), opts([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => [x, String(x)]), () => st.tight, k => { st.tight = k; paint(); touch(); }, 'row figs six'), anchor);
+    const next = rough ? group(Q('bedtime.after').replace('{worst}', rough.max), opts(AFTER.concat([['none', 'Normal']]), () => st.after.signs === null ? [] : st.after.signs.length ? st.after.signs : ['none'], k => { if (k === 'none') st.after.signs = []; else { if (!st.after.signs) st.after.signs = []; toggleIn(st.after.signs, k); if (!st.after.signs.length) st.after.signs = null; } touch(); }, '', true)) : null;
+    const place = group(Q('bedtime.place'), opts(PLACE, () => st.place, k => { st.place = k; paint(); touch(); }, 'row')), game = group(Q('bedtime.game'), opts(GAME, () => st.game, k => { st.game = k; touch(); }, 'row figs')), mood = group(Q('bedtime.mood'), scoreRow(st, 'mood', touch), h('p', { class: 'small muted', text: HELP('bedtime.mood') }));
+    line = strip(() => [[grade, !!st.grade], [tight, st.tight != null], sideBox.hidden ? null : [sideBox, !!st.side], next && st.after ? [next, st.after.signs !== null] : null, [place, !!st.place], workBox.hidden ? null : [workBox, !!st.work], [game, !!st.game], [mood, st.mood != null]].filter(Boolean), 'questions answered');
+    sheet('Check for ' + new Date(day + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' }), [ask, h('div', { class: 'col' }, grade, tight, sideBox, next),
+      h('div', { class: 'col' }, place, workBox, game, mood, group(Q('bedtime.note'), note))],
+    [err, btn(old ? 'Save changes' : 'Save', 'go', go), old ? btn('Delete this check', 'warn', () => { dropDraft(key); remove(old.id, 'Check deleted'); }) : late && hasDraft(key) ? btn('Discard what I started', 'warn', () => { dropDraft(key); closeSheet(); }) : null], { wide: true, full: true, strip: line, closeText: old ? 'Cancel' : 'Close', over: dayOver(day), onclose: () => { if (old) dropDraft(key); } });
   }
 
   // ---------- morning check, weekly check-in and WHO-5 ----------
   const SCORES = [1, 2, 3, 4, 5].map(n => [n, String(n)]);
-  const scoreRow = (st, f, touch) => opts(SCORES, () => st[f], k => { st[f] = st[f] === k ? null : k; touch(); }, 'five'); // a second tap takes the answer back
+  const scoreRow = (st, f, touch) => opts(SCORES, () => st[f], k => { st[f] = st[f] === k ? null : k; touch(); }, 'row figs five'); // a second tap takes the answer back
   const niceDay = day => new Date(day + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' });
-  const FIVE = ['sleep_q', 'rested', 'sore', 'stress', 'mot'], MNUM = ['act_min', 'sleep_h', 'z2_min'], WNUM = ['bw_kg', 'arm_l_cm', 'chest_cm', 'waist_cm', 'thigh_l_cm'];
+  const RATED = ['sleep_q', 'wakeups', 'rested', 'sore', 'stress', 'mot'], MNUM = ['act_min', 'sleep_h', 'z2_min'], WNUM = ['bw_kg', 'arm_l_cm', 'chest_cm', 'waist_cm', 'thigh_l_cm'];
+  // Times woken up: 0 to 5, where 0 means slept through and 5 means 5 or more. Only null (or no field, in older checks) means not answered.
+  const WAKES = [0, 1, 2, 3, 4, 5].map(n => [n, n === 5 ? '5+' : String(n), n === 0 ? 'Slept through' : null]);
+  const wokeText = n => n == null ? 'wake-ups not answered' : n === 0 ? 'slept through' : n === 1 ? 'woken up once' : 'woken up ' + (n === 5 ? '5+' : n) + ' times';
+  function wakeRow(st, touch, old) {
+    const now_ = h('p', { class: 'small', role: 'status' }), paint = () => { now_.textContent = !old ? '' : st.wakeups == null ? 'Not answered' : 'Answer: ' + wokeText(st.wakeups); now_.hidden = !old; };
+    paint(); return [h('p', { class: 'small muted', text: HELP('morning.wakeups') }), opts(WAKES, () => st.wakeups, k => { st.wakeups = st.wakeups === k ? null : k; paint(); touch(); }, 'row figs wakes'), now_];
+  }
   // A number box keeps what was typed until Save, so a slip can be pointed out instead of dropped.
-  const numBox = (st, type, f, touch) => { const inp = h('input', { type: 'text', inputmode: WellQ.by[type + '.' + f].scale.unit === 'min' ? 'numeric' : 'decimal', maxlength: '7', value: st[f] == null ? '' : String(st[f]), oninput: e => { st[f] = e.target.value; touch(); } }); return h('label', { class: 'field' }, Q(type + '.' + f), inp); };
+  const numBox = (st, type, f, touch) => { const inp = h('input', { type: 'text', inputmode: WellQ.by[type + '.' + f].scale.unit === 'min' ? 'numeric' : 'decimal', maxlength: '7', value: st[f] == null ? '' : String(st[f]), oninput: e => { st[f] = e.target.value; touch(); } }); return h('label', { class: 'field' }, h('span', null, lab(Q(type + '.' + f))), inp); };
   const textBox = (st, type, touch) => h('label', { class: 'field' }, Q(type + '.note'), h('input', { type: 'text', maxlength: '500', value: st.note || '', placeholder: HELP(type + '.note'), oninput: e => { st.note = e.target.value; touch(); } }));
   function readNums(st, type, list, out) {
     for (const f of list) {
@@ -363,7 +387,7 @@
   // Shared by the morning check and the weekly check-in: any part may stay empty, and it can be reopened and added to.
   function formFor(o) {
     const st = loadDraft(o.key, o.old) || Object.fromEntries(o.fields.map(f => [f, o.old && o.old[f] != null ? o.old[f] : null])), err = h('p', { class: 'need', role: 'alert' });
-    const touch = () => { err.textContent = ''; keepDraft(o.key, st, o.old); };
+    let line = null; const marks = [], touch = () => { err.textContent = ''; keepDraft(o.key, st, o.old); if (line) line.paint(); };
     const go = once(async () => {
       const out = Object.assign({}, o.base); for (const f of o.scores) out[f] = st[f] == null ? null : st[f];
       const bad = readNums(st, o.type, o.nums, out); if (bad) { err.textContent = bad; return; }
@@ -371,31 +395,34 @@
       if (!o.old && o.fields.every(f => out[f] === null)) { err.textContent = 'Nothing is filled in yet.'; return; }
       await save(o.old ? fix(o.old.id, out) : Store.make(o.type, Object.assign({ late: o.late }, out)), 'Saved'); dropDraft(o.key); closeSheet();
     });
-    sheet(o.title, o.body(st, touch), [err, btn(o.old ? 'Save changes' : 'Save', 'go', go), o.old ? btn('Delete this ' + o.noun, 'warn', () => { dropDraft(o.key); remove(o.old.id, 'Deleted'); }) : o.late && hasDraft(o.key) ? btn('Discard what I started', 'warn', () => { dropDraft(o.key); closeSheet(); }) : null], { wide: true, closeText: o.old ? 'Cancel' : 'Close', over: o.over, onclose: () => { if (o.old) dropDraft(o.key); } });
+    const body = o.body(st, touch, marks); line = strip(() => marks.map(([el, ok]) => [el, ok()]), o.count);
+    sheet(o.title, body, [err, btn(o.old ? 'Save changes' : 'Save', 'go', go), o.old ? btn('Delete this ' + o.noun, 'warn', () => { dropDraft(o.key); remove(o.old.id, 'Deleted'); }) : o.late && hasDraft(o.key) ? btn('Discard what I started', 'warn', () => { dropDraft(o.key); closeSheet(); }) : null], { wide: true, full: true, strip: line, closeText: o.old ? 'Cancel' : 'Close', over: o.over, onclose: () => { if (o.old) dropDraft(o.key); } });
   }
   function morningSheet(day) {
     d = M.derive(Store.events);
-    formFor({ type: 'morning', noun: 'check', key: 'morning:' + day, old: d.mornings[day], base: { day }, late: day !== today(), over: dayOver(day), title: 'Morning check, ' + niceDay(day), fields: M.DAILY, scores: FIVE, nums: MNUM,
-      body: (st, touch) => [h('div', { class: 'col' }, h('p', { class: 'small muted', text: WellQ.by['morning.sleep_q'].heading }), FIVE.map(f => group(Q('morning.' + f), scoreRow(st, f, touch)))),
-        h('div', { class: 'col' }, MNUM.map(f => numBox(st, 'morning', f, touch)), textBox(st, 'morning', touch), h('p', { class: 'small muted', text: 'These four can wait. Come back any time today.' }))] });
+    formFor({ type: 'morning', noun: 'check', key: 'morning:' + day, old: d.mornings[day], base: { day }, late: day !== today(), over: dayOver(day), title: 'Morning check, ' + niceDay(day), fields: ['wakeups'].concat(M.DAILY), scores: RATED, nums: MNUM, count: 'questions answered',
+      body: (st, touch, marks) => [h('div', { class: 'col' }, h('p', { class: 'small muted', text: WellQ.by['morning.sleep_q'].heading }), RATED.map(f => { const el = f === 'wakeups' ? group(Q('morning.' + f), wakeRow(st, touch, !!d.mornings[day])) : withClass(group(Q('morning.' + f), scoreRow(st, f, touch)), 'beside'); marks.push([el, () => st[f] != null]); return el; })),
+        h('div', { class: 'col later' }, h('p', { class: 'small muted', text: 'These four can wait. Come back any time today.' }), MNUM.map(f => numBox(st, 'morning', f, touch)), textBox(st, 'morning', touch))] });
   }
   function weeklySheet(week) {
     d = M.derive(Store.events); const old = d.weeks[week], sunday = M.addDays(week, 6);
-    formFor({ type: 'weekly', noun: 'check-in', key: 'weekly:' + week, old, base: { week, day: old ? old.day : today() < sunday ? today() : sunday }, late: today() > sunday, over: (open => () => open && M.monday(today()) !== week)(M.monday(today()) === week), title: 'Weekly check-in, week of ' + new Date(week + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }), fields: M.WEEKLY, scores: [], nums: WNUM,
-      body: (st, touch) => [h('div', { class: 'col' }, h('p', { class: 'small muted', text: WellQ.by['weekly.bw_kg'].heading }), WNUM.map(f => numBox(st, 'weekly', f, touch))),
+    formFor({ type: 'weekly', noun: 'check-in', key: 'weekly:' + week, old, base: { week, day: old ? old.day : today() < sunday ? today() : sunday }, late: today() > sunday, over: (open => () => open && M.monday(today()) !== week)(M.monday(today()) === week), title: 'Weekly check-in, week of ' + new Date(week + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }), fields: M.WEEKLY, scores: [], nums: WNUM, count: 'measurements filled in',
+      body: (st, touch, marks) => [h('div', { class: 'col' }, h('p', { class: 'small muted', text: WellQ.by['weekly.bw_kg'].heading }), WNUM.map(f => { const el = numBox(st, 'weekly', f, touch); marks.push([el, () => st[f] != null && String(st[f]).trim() !== '']); return el; })),
         h('div', { class: 'col' }, textBox(st, 'weekly', touch), h('details', { class: 'how' }, h('summary', { text: 'How to measure' }), HOW.map(x => { const i = x.indexOf(': '); return h('p', { class: 'small' }, i > 0 && i < 8 ? h('b', { text: x.slice(0, i + 1) }) : null, i > 0 && i < 8 ? x.slice(i + 1) : x); })))] });
   }
   const monthName = m => new Date(m + '-15T12:00:00').toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
   function whoSheet(month) {
     d = M.derive(Store.events);
     const old = d.who5[month], key = 'who5:' + month, st = loadDraft(key, old) || { a: old && !old.skipped ? clone(old.a) : [null, null, null, null, null] }, err = h('p', { class: 'need', role: 'alert' }), foot = h('div', { class: 'stack' });
-    const touch = () => { err.textContent = ''; short.hidden = true; keepDraft(key, st, old); };
+    let line = null; const touch = () => { err.textContent = ''; short.hidden = true; keepDraft(key, st, old); if (line) line.paint(); };
     const store = async () => { const f = { month, day: old && !old.skipped ? old.day : today(), a: st.a, skipped: false }; await save(old ? fix(old.id, f) : Store.make('who5', f)); dropDraft(key); whoResult(M.whoScore(f)); };
     const go = once(async () => { const n = st.a.filter(x => x === null).length; if (n === 5) { err.textContent = 'Nothing is filled in yet.'; return; } if (n) { err.textContent = (n === 1 ? '1 statement isn’t' : n + ' statements aren’t') + ' answered. There’s no score without all five.'; short.hidden = false; return; } await store(); });
     const short = btn('Save without a score', '', once(store)); short.hidden = true;
     foot.append(err, btn(old ? 'Save changes' : 'Save', 'go', go), short); if (old) foot.append(btn('Delete these answers', 'warn', () => { dropDraft(key); remove(old.id, 'Deleted'); }));
-    sheet('WHO-5, ' + monthName(month), [h('div', { class: 'col' }, h('p', { text: WellQ.by['who5.1'].heading }), [0, 1, 2, 3, 4].map(i => group(Q('who5.' + (i + 1)), opts(WHO.map(([v, t]) => [v, t, String(v)]), () => st.a[i], k => { st.a[i] = st.a[i] === k ? null : k; touch(); }, 'who'))),
-      h('p', { class: 'small muted', text: 'World Health Organization. The World Health Organization-Five Well-Being Index (WHO-5). Geneva: World Health Organization; 2024. License: CC BY-NC-SA 3.0 IGO. WHO doesn’t endorse this app.' }))], foot, { closeText: old ? 'Cancel' : 'Later', onclose: () => { if (old) dropDraft(key); } });
+    const parts = [0, 1, 2, 3, 4].map(i => group(Q('who5.' + (i + 1)), opts(WHO.map(([v, t]) => [v, t, String(v)]), () => st.a[i], k => { st.a[i] = st.a[i] === k ? null : k; touch(); }, 'who')));
+    line = strip(() => parts.map((el, i) => [el, st.a[i] !== null]), 'statements answered');
+    sheet('WHO-5, ' + monthName(month), [h('div', { class: 'col' }, h('p', { text: WellQ.by['who5.1'].heading }), parts,
+      h('p', { class: 'small muted', text: 'World Health Organization. The World Health Organization-Five Well-Being Index (WHO-5). Geneva: World Health Organization; 2024. License: CC BY-NC-SA 3.0 IGO. WHO doesn’t endorse this app.' }))], foot, { full: true, strip: line, closeText: old ? 'Cancel' : 'Later', onclose: () => { if (old) dropDraft(key); } });
   }
   function whoResult(n) {
     if (n === null) { closeSheet(); return; }
@@ -410,12 +437,12 @@
     if (!ep) return h('div', { class: 'card' }, btn('Something’s starting', 'go big', () => begin('tight')),
       h('div', { class: 'two' }, btn('Already bad', '', () => begin('moderate')), btn('Woke up with it', '', () => begin('mild', { woke: true }))));
     const quiet = now() - ep.lastActivity > 18 * HOUR, on = ep.onset, from = M.t(on.at), back = on.type === 'episode_reopen';
-    return h('div', { class: 'card live' }, h('div', null, h('h2', { text: (on.woke ? 'Woke up with it, noted ' : back ? 'Came back ' : 'Started ') + when(from) }), h('p', { class: 'muted small', text: span(now() - from) + ' so far' + (back ? '. First started ' + when(ep.start) : '') })),
+    return h('div', { class: 'card live' }, h('div', { class: 'since' }, h('h2', { text: (on.woke ? 'Woke up with it, noted ' : back ? 'Came back ' : 'Started ') + when(from) }), h('p', { class: 'muted small' }, h('span', { class: 'fig', text: span(now() - from) }), ' so far' + (back ? '. First started ' + when(ep.start) : ''))),
       M.t(ep.line[ep.line.length - 1].at) > now() + 3e5 ? h('p', { class: 'note', text: 'Its last step is in the future, so the phone’s clock was probably wrong. Fix the time below or in History.' }) : null,
       quiet ? h('div', { class: 'note' }, h('p', { text: 'Nothing logged for ' + span(now() - ep.lastActivity) + '. Is it still going?' }), h('div', { class: 'opts' }, h('button', { type: 'button', class: 'link', text: 'Still going', onclick: () => save(Store.make('episode_still', { ep: ep.id, at: stepTime(ep) }), 'Noted') }), h('button', { type: 'button', class: 'link', text: 'It ended', onclick: () => endSheet(ep) }))) : null,
       group(Q('episode.stage'), opts(M.STAGES.map(s => [s, STAGE[s][0], STAGE[s][1]]), () => ep.stage, k => setStage(ep, k), 'stages')),
       ep.stage === 'severe' ? h('p', { class: 'note', text: 'Get urgent care for a sudden worst-ever headache, or one with fever and a stiff neck, weakness, confusion, trouble speaking or vision loss.' }) : null,
-      group('Side', opts(SIDE, () => on.side || null, k => save(fix(on.id, { side: k })))),
+      group('Side', opts(SIDE, () => on.side || null, k => save(fix(on.id, { side: k })), 'row')),
       h('div', { class: 'opts' }, h('button', { type: 'button', class: 'link', text: back ? 'Came back earlier?' : 'Started earlier?', onclick: () => startSheet(ep) }), h('button', { type: 'button', class: 'link', text: on.woke ? 'I didn’t wake up with it' : 'I woke up with it', onclick: () => save(fix(on.id, { woke: !on.woke })) })),
       btn(M.rank(ep.maxSince) ? 'It’s over' : 'It went away', 'go', () => endNow(ep), M.rank(ep.maxSince) ? null : back ? 'Didn’t become a headache again' : 'Never became a headache'));
   }
@@ -427,11 +454,12 @@
     const last28 = M.doseDays(d, today(), 28);
     const list = [...d.products.values()].filter(p => !p.now.hidden), last = d.doses.filter(x => M.t(x.at) <= now()).pop(), sum = Object.entries(M.last24(d, now())), more = Object.entries(otherPills());
     const recent = d.doses.filter(x => Math.abs(now() - M.t(x.logged)) < 2 * HOUR), notice = [...new Set(recent.flatMap(doseNotice))];
-    return h('div', { class: 'card' }, h('h2', { text: 'Took something' }), h('div', { class: 'two' }, list.map(p => btn(p.now.name, '', () => doseSheet(p.pid))), btn('Other', '', () => productSheet())),
+    const row = (name, amount) => h('p', { class: 'sum' }, h('span', { text: name }), ' ', h('span', { class: 'fig', text: amount }));
+    return [h('div', { class: 'card' }, h('h2', { text: 'Took something' }), list.length ? h('div', { class: 'two' }, list.map(p => btn(p.now.name, 'go med', () => doseSheet(p.pid)))) : null, btn('Other', '', () => productSheet()),
       last ? h('p', { class: 'small', text: 'Last: ' + doseText(last) + ', ' + when(M.t(last.at)) }) : null,
-      notice.map(x => h('p', { class: 'note', text: x })),
-      h('div', { class: 'group' }, h('h3', { text: 'Logged in the past 24 hours' }), h('p', { class: 'small num', text: sum.length || more.length ? sum.map(([k, v]) => ingName(k) + ' ' + mg(v)).concat(more.map(([k, n]) => k + ' ' + pills(n) + (n > 1 ? ' pills' : ' pill'))).join(' · ') : 'Nothing' })),
-      h('div', { class: 'group' }, h('h3', { text: 'Painkiller days in the last 28' }), h('p', { class: 'small num', text: last28.days + (last28.days === 1 ? ' day' : ' days') + (last28.from ? ', counted since ' + niceDay(last28.from) : '') }), h('p', { class: 'small muted', text: 'Days with any medicine logged here, relaxers included. Counted like the PC report, which looks at 30 days.' })));
+      notice.map(x => h('p', { class: 'note', text: x }))),
+      h('div', { class: 'card' }, h('h2', { text: 'Logged in the past 24 hours' }), sum.length || more.length ? sum.map(([k, v]) => row(ingName(k), mg(v))).concat(more.map(([k, n]) => row(k, pills(n) + (n > 1 ? ' pills' : ' pill')))) : h('p', { class: 'muted', text: 'Nothing' })),
+      h('div', { class: 'card' }, h('h2', { text: 'Painkiller days in the last 28' }), h('p', null, h('span', { class: 'fig', text: String(last28.days) }), (last28.days === 1 ? ' day' : ' days') + (last28.from ? ', counted since ' + niceDay(last28.from) : '')), h('p', { class: 'small muted', text: 'Days with any medicine logged here, relaxers included. Counted like the PC report, which looks at 30 days.' }))];
   }
   // Nothing is asked about days before the app was there.
   const since = key => Store.events.reduce((a, e) => e.type === 'question' && e.key === key && e.from < a ? e.from : a, '9999');
@@ -462,22 +490,22 @@
   function homeChecks(note) {
     const k = today(), y = M.addDays(k, -1), first = Store.events.filter(e => e.type !== 'product' && e.type !== 'question').reduce((a, e) => Math.min(a, e.ms), Infinity), hour = new Date().getHours(), evening = hour >= 18 || hour < 4, draft = hasDraft;
     // Morning
-    const m = d.mornings[k], gaps = m ? FIVE.filter(f => m[f] == null).map(f => Q('morning.' + f).replace(/ \(.*/, '').toLowerCase()) : [], begun = draft('morning:' + k), asks = k >= WellQ.START;
+    const m = d.mornings[k], gaps = m ? RATED.filter(f => m[f] == null).map(f => Q('morning.' + f).replace(/ \(.*/, '').toLowerCase()) : [], begun = draft('morning:' + k), asks = k >= WellQ.START;
     // In the morning the bedtime button is for last night's check if that was missed; tonight's can wait.
-    const missed = !d.checks[y] && !d.checks[k] && isFinite(first) && M.dayOf(M.iso(first)) <= y, lastNight = missed && hour >= 4 && hour < 12, c = d.checks[k], started = draft('check:' + (lastNight ? y : k));
+    const missed = !d.checks[y] && isFinite(first) && M.dayOf(M.iso(first)) <= y, lastNight = missed && !d.checks[k] && hour >= 4 && hour < 12, c = d.checks[k], started = draft('check:' + (lastNight ? y : k));
     const due = evening ? (!c ? 'bed' : asks && !m ? 'morning' : '') : asks && !m ? 'morning' : lastNight ? 'bed' : '';
     const tiles = {
       morning: !asks ? h('p', { class: 'small muted', text: 'Morning checks start here on ' + niceDay(WellQ.START) + '. Until then, answer them in your old Training icon.' })
         : tile('Morning check', m ? 'done' : due === 'morning' ? 'due' : '', m ? ['Done, tap to change', gaps.length ? 'Not answered: ' + gaps.join(', ') : ''] : [begun ? 'Started, not saved yet' : 'About 20 seconds'], () => morningSheet(k)),
       bed: lastNight ? tile('Last night’s bedtime check', due === 'bed' ? 'due' : '', [started ? 'Started, not saved yet' : 'Missed. Tap to fill it in'], () => checkSheet(y))
         : tile('Bedtime check', c ? 'done' : due === 'bed' ? 'due' : '', [c ? 'Done, tap to change' : started ? 'Started, not saved yet' : evening ? 'About 15 seconds' : 'Best done around 10 pm'], () => checkSheet(k)),
-      training: one ? tile('Training', note && note.done ? 'done' : '', note ? (note.done ? ['Done, tap to change'] : []).concat(note.lines) : ['Open your training log'], toTraining) : null
+      training: one ? tile('Training', note && note.done ? 'done' : '', note ? (note.done ? ['Done, tap to change'] : []).concat(note.lines) : ['Open your training log'], byHand) : null
     };
     const order = due === 'bed' ? ['bed', 'morning', 'training'] : ['morning', 'bed', 'training'];
     // Saturday and Sunday, and Monday for a week that was missed. Gone once it is done; History can still change it.
     const w = M.monday(k), dow = new Date(k + 'T12:00:00Z').getUTCDay(), was = M.addDays(w, -7), week = dow === 6 || dow === 0 ? w : dow === 1 && !d.weeks[was] && since('weekly.bw_kg') <= M.addDays(was, 6) ? was : null;
-    const weekly = !week || week < WellQ.START || d.weeks[week] ? null : btn(draft('weekly:' + week) ? 'Finish the weekly check-in' : week === w ? 'Weekly check-in' : 'Last week’s check-in', '', () => weeklySheet(week), draft('weekly:' + week) ? 'Started, not saved yet' : 'Weight and tape');
-    const month = M.whoMonth(k), who = !d.who5[month] && since('who5.1').slice(0, 7) <= month ? h('div', { class: 'stack' }, btn('Monthly WHO-5', '', () => whoSheet(month), 'Five statements about the last two weeks'), link('Skip this month', () => skipWho(month))) : null;
+    const weekly = !week || week < WellQ.WEEK_START || d.weeks[week] ? null : btn(draft('weekly:' + week) ? 'Finish the weekly check-in' : week === w ? 'Weekly check-in' : 'Last week’s check-in', 'panelbtn', () => weeklySheet(week), draft('weekly:' + week) ? 'Started, not saved yet' : 'Weight and tape');
+    const month = M.whoMonth(k), who = !d.who5[month] && since('who5.1').slice(0, 7) <= month ? h('div', { class: 'month' }, btn('Monthly WHO-5', 'listbtn', () => whoSheet(month), 'Five statements about the last two weeks'), link('Skip this month', () => skipWho(month))) : null;
     // Missed yesterday, and anything filled in but never saved, for whatever day.
     const left = Object.keys(Store.meta).map(x => /^draft:(morning|check|weekly):(\d{4}-\d\d-\d\d)$/.exec(x)).filter(Boolean).map(([, t, x]) => {
       const e = { morning: d.mornings, check: d.checks, weekly: d.weeks }[t][x]; let of; try { of = JSON.parse(Store.meta[draftKey(t + ':' + x)]).of; } catch (err) { return null; }
@@ -499,8 +527,8 @@
     return h('div', { class: old || work ? 'backup note' : 'backup', 'data-old': old ? '1' : null }, h('p', { class: 'small', text: (last ? 'Last Wellness export: ' + when(last) + (old ? ', ' + span(now() - last) + ' ago' : '') : 'Wellness: nothing exported yet') + (old ? '. Export it so your PC has a copy' : '') + (work ? '. Today’s workout isn’t saved' : '') }), link('Export Wellness', exportSheet));
   }
   function home() {
-    if (ui.page === 'headache') return h('div', { class: 'cols' }, h('div', { class: 'col' }, homeEpisode(), homeForms()), h('div', { class: 'col' }, btn('Medicine ›', '', () => open('medicine'))));
-    if (ui.page === 'medicine') return h('div', { class: 'cols' }, h('div', { class: 'col' }, homeMeds()));
+    if (ui.page === 'headache') return h('div', { class: 'cols' }, h('div', { class: 'col' }, homeEpisode(), homeForms()), h('div', { class: 'col' }, btn('Medicine ›', 'listbtn', () => open('medicine'))));
+    if (ui.page === 'medicine') { const [first, ...rest] = homeMeds(); return h('div', { class: 'cols' }, h('div', { class: 'col' }, first), h('div', { class: 'col' }, rest)); }
     const note = one ? trainingNote() : null, x = homeChecks(note);
     const line = backupLine(note), late = line.dataset.old === '1'; // an overdue export goes to the top, where it can't be missed
     return h('div', { class: 'cols' }, h('div', { class: 'col' }, late ? line : null, x.main, x.left), h('div', { class: 'col' }, homeTiles(), x.extra, late ? null : line));
@@ -513,9 +541,9 @@
     for (const ep of d.episodes) put(M.dayOf(ep.startIso), ep.start, h('button', { type: 'button', class: 'rowbtn', onclick: () => episodeSheet(ep.id) }, h('span', null, h('span', { class: 'tag ' + ep.max, text: STAGE[ep.max][0] }), ep.side ? ' · ' + label(SIDE, ep.side) : ''), h('span', { class: 'small muted', text: epLine(ep) })));
     for (const x of d.doses) put(M.dayOf(x.at), M.t(x.at), h('button', { type: 'button', class: 'rowbtn', onclick: () => doseSheet(x.pid, x) }, doseText(x), h('span', { class: 'small muted', text: clock(M.t(x.at)) + ' · ' + label(REASON, x.reason) + (d.relief[x.id] ? ' · relief: ' + label(RELIEF, d.relief[x.id]).toLowerCase() : '') })));
     for (const c of Object.values(d.checks)) put(c.day, Infinity, h('button', { type: 'button', class: 'rowbtn', onclick: () => checkSheet(c.day) }, 'Bedtime check' + (c.late ? ' (late)' : ''), h('span', { class: 'small muted', text: 'Headache ' + c.grade + ' · tightness ' + c.tight + (c.side ? ' ' + c.side : '') + (c.work ? ' · work ' + c.work + ' h' : ' · not working') + ' · evening ' + c.game + ' h' + (c.mood ? ' · mood ' + c.mood : '') + (c.note ? ' · ' + c.note : '') })));
-    const short = (e, list) => list.filter(([f]) => e[f] != null).map(([f, t]) => t + ' ' + e[f]).join(' · ') || 'Nothing filled in';
-    for (const m of Object.values(d.mornings)) put(m.day, -Infinity, h('button', { type: 'button', class: 'rowbtn', onclick: () => morningSheet(m.day) }, 'Morning check' + (m.late ? ' (late)' : ''), h('span', { class: 'small muted', text: short(m, [['sleep_q', 'sleep'], ['rested', 'rested'], ['sore', 'soreness'], ['stress', 'stress'], ['mot', 'motivation'], ['act_min', 'walk'], ['sleep_h', 'hours slept'], ['z2_min', 'Zone 2'], ['note', '']]) })));
-    for (const w of Object.values(d.weeks)) put(w.day, 1e15, h('button', { type: 'button', class: 'rowbtn', onclick: () => weeklySheet(w.week) }, 'Weekly check-in' + (w.late ? ' (late)' : ''), h('span', { class: 'small muted', text: short(w, [['bw_kg', 'kg'], ['arm_l_cm', 'arm'], ['chest_cm', 'chest'], ['waist_cm', 'waist'], ['thigh_l_cm', 'thigh'], ['note', '']]) })));
+    const short = (e, list) => list.filter(([f]) => e[f] != null).map(([f, t]) => t + ' ' + e[f]).join(' · ');
+    for (const m of Object.values(d.mornings)) put(m.day, -Infinity, h('button', { type: 'button', class: 'rowbtn', onclick: () => morningSheet(m.day) }, 'Morning check' + (m.late ? ' (late)' : ''), h('span', { class: 'small muted', text: [short(m, [['sleep_q', 'sleep']]), wokeText(m.wakeups), short(m, [['rested', 'rested'], ['sore', 'soreness'], ['stress', 'stress'], ['mot', 'motivation'], ['act_min', 'walk'], ['sleep_h', 'hours slept'], ['z2_min', 'Zone 2'], ['note', '']])].filter(Boolean).join(' · ') })));
+    for (const w of Object.values(d.weeks)) put(w.day, 1e15, h('button', { type: 'button', class: 'rowbtn', onclick: () => weeklySheet(w.week) }, 'Weekly check-in' + (w.late ? ' (late)' : ''), h('span', { class: 'small muted', text: short(w, [['bw_kg', 'kg'], ['arm_l_cm', 'arm'], ['chest_cm', 'chest'], ['waist_cm', 'waist'], ['thigh_l_cm', 'thigh'], ['note', '']]) || 'Nothing filled in' })));
     for (const w of Object.values(d.who5)) { const n = M.whoScore(w); put(w.day, 2e15, h('button', { type: 'button', class: 'rowbtn', onclick: () => whoSheet(w.month) }, 'WHO-5, ' + monthName(w.month), h('span', { class: 'small muted', text: w.skipped ? 'Skipped' : n === null ? 'No score, an answer is missing' : 'Score ' + n + ' of 100' }))); }
     for (const m of d.markers) put(m.day, -1, h('button', { type: 'button', class: 'rowbtn', onclick: () => markerSheet(m) }, 'Change: ' + m.text, h('span', { class: 'small muted', text: m.kind === 'treatment' ? 'Treatment' : 'Setup or habit' })));
     if (ui.deleted) for (const e of d.all.filter(x => x._deleted && ['episode_start', 'episode_stage', 'episode_reopen', 'episode_end', 'dose', 'bedtime', 'marker', 'morning', 'weekly', 'who5'].includes(x.type))) put(e.day || M.dayOf(e.at), e.at ? M.t(e.at) : 0, h('button', { type: 'button', class: 'rowbtn gone', onclick: () => bringBack(e) }, e.type === 'episode_start' ? 'Headache, ' + clock(M.t(e.at)) : e.type === 'dose' ? doseText(e) + ', ' + clock(M.t(e.at)) : e.type === 'bedtime' ? 'Bedtime check, headache ' + e.grade : e.type === 'marker' ? 'Change: ' + e.text : e.type === 'morning' ? 'Morning check' : e.type === 'weekly' ? 'Weekly check-in' : e.type === 'who5' ? 'WHO-5, ' + monthName(e.month) : 'Step in a headache: ' + (e.type === 'episode_end' ? 'ended' : STAGE[e.stage][0].toLowerCase()) + ', ' + clock(M.t(e.at)), h('span', { class: 'small', text: 'Deleted. Tap to restore' })));
@@ -546,7 +574,7 @@
     const st = { at: M.t(e.at), stage: e.stage, side: e.side || null, woke: !!e.woke }, prev = ep.line[ep.line.findIndex(x => x.id === e.id) - 1], err = h('p', { class: 'need', role: 'alert' });
     const apply = async (c, msg, undo) => { const bad = problem([c], ep.id); if (bad) { err.textContent = bad; return; } await save(c, msg, undo ? 'Undo' : null, undo); closeSheet(true); back(); };
     sheet('Fix this step', [timePick(st, 'at'), group('How bad', opts(M.STAGES.map(s => [s, STAGE[s][0], STAGE[s][1]]), () => st.stage, k => { st.stage = k; }, 'stages')),
-      onset ? group('Side', opts(SIDE, () => st.side, k => { st.side = k; })) : null, onset ? group('Woke up with it', opts([['y', 'Yes'], ['n', 'No']], () => st.woke ? 'y' : 'n', k => { st.woke = k === 'y'; })) : null, err],
+      onset ? group('Side', opts(SIDE, () => st.side, k => { st.side = k; }, 'row')) : null, onset ? group('Woke up with it', opts([['y', 'Yes'], ['n', 'No']], () => st.woke ? 'y' : 'n', k => { st.woke = k === 'y'; }, 'row')) : null, err],
     [btn('Save', 'go', once(async () => { if (st.at == null) { err.textContent = 'Pick a date and time.'; return; } await apply(fix(e.id, Object.assign({ at: st.changed ? M.iso(prev ? after(st.at, M.t(prev.at)) : st.at) : e.at, stage: st.stage }, onset ? { side: st.side, woke: st.woke } : {})), 'Changed'); })),
       e.type === 'episode_reopen' ? btn('Make this a separate headache', '', () => split(ep.id, e.id)) : null,
       e.type === 'episode_start' ? null : btn('Remove this step', 'warn', once(() => apply(drop(e.id), 'Removed', () => { const c = drop(e.id, false), bad = problem([c], ep.id); if (bad) toast(bad); else { closeSheet(); save(c, 'Put back'); } })))], { onclose: back });
@@ -563,14 +591,14 @@
       await save([s, e], 'Added'); closeSheet(); const cur = epNow(s.id); if (cur && cur.needsForm) formSheet(cur);
     });
     sheet('Add a past headache', [h('div', { class: 'col' }, group('Started', timePick(st, 'from')), group('Worst it got', opts(M.STAGES.map(s => [s, STAGE[s][0], STAGE[s][1]]), () => st.stage, k => { st.stage = k; }, 'stages'))),
-      h('div', { class: 'col' }, endBox, group('Know when it ended?', opts([['y', 'Yes, roughly'], ['n', 'Not sure']], () => en.unsure ? 'n' : 'y', k => { en.unsure = k === 'n'; endBox.hidden = en.unsure; })), group('Side', opts(SIDE, () => st.side, k => { st.side = k; })))], [err, btn('Add', 'go', go)], { wide: true });
+      h('div', { class: 'col' }, endBox, group('Know when it ended?', opts([['y', 'Yes, roughly'], ['n', 'Not sure']], () => en.unsure ? 'n' : 'y', k => { en.unsure = k === 'n'; endBox.hidden = en.unsure; }, 'row')), group('Side', opts(SIDE, () => st.side, k => { st.side = k; }, 'row')))], [err, btn('Add', 'go', go)], { wide: true });
   }
 
   // ---------- settings ----------
   function markerSheet(m) {
     const st = { text: m ? m.text : '', kind: m ? m.kind : null, day: m ? m.day : today() }, err = h('p', { class: 'need', role: 'alert' });
     sheet(m ? 'Edit change' : 'Mark a change', [h('label', { class: 'field' }, 'What changed', h('input', { type: 'text', maxlength: '120', value: st.text, placeholder: 'New chair, new prescription…', oninput: e => { st.text = e.target.value; } })),
-      group(Q('marker.kind'), opts(KIND, () => st.kind, k => { st.kind = k; })), h('label', { class: 'field' }, 'First day', h('input', { type: 'date', value: st.day, max: today(), oninput: e => { st.day = e.target.value; } })), err],
+      group(Q('marker.kind'), opts(KIND, () => st.kind, k => { st.kind = k; }, 'row')), h('label', { class: 'field' }, 'First day', h('input', { type: 'date', value: st.day, max: today(), oninput: e => { st.day = e.target.value; } })), err],
     [btn('Save', 'go', once(async () => { if (!st.text.trim() || !st.kind || !st.day) { err.textContent = 'Fill in all three.'; return; } if (st.day > today()) { err.textContent = 'That day is in the future.'; return; } const f = { text: st.text.trim(), kind: st.kind, day: st.day }; await save(m ? fix(m.id, f) : Store.make('marker', f), 'Saved'); closeSheet(); })), m ? btn('Delete', 'warn', () => remove(m.id, 'Deleted')) : null]);
   }
   async function exportSheet() {
@@ -628,7 +656,7 @@
     const last = Store.meta.lastExport;
     return h('div', { class: 'cols' }, h('div', { class: 'col' }, h('div', { class: 'card' }, h('h2', { text: 'Your data' }), h('p', { class: 'small muted', text: Store.count + ' entries on this phone. ' + (last ? 'Last export ' + when(last) + '.' : 'Not exported yet.') }), btn('Export', 'go', exportSheet), btn('Restore from an export', '', restoreSheet)),
       h('div', { class: 'card' }, h('h2', { text: 'Mark a change' }), h('p', { class: 'small muted', text: 'A new treatment, chair or habit. The report compares before and after.' }), btn('Mark a change', '', () => markerSheet()))),
-    h('div', { class: 'col' }, h('div', { class: 'card' }, h('h2', { text: 'Medicines' }), [...d.products.values()].map(p => btn(p.now.name, '', () => productSheet(p.pid), mainIng(p.now) + (p.now.confirmed ? '' : ' · unconfirmed') + (p.now.hidden ? ' · hidden' : ''))), btn('Add a product', '', () => productSheet()), btn('Load a medicine list', '', setupSheet)),
+    h('div', { class: 'col' }, h('div', { class: 'card' }, h('h2', { text: 'Medicines' }), [...d.products.values()].map(p => btn(p.now.name, 'listbtn', () => productSheet(p.pid), mainIng(p.now) + (p.now.confirmed ? '' : ' · unconfirmed') + (p.now.hidden ? ' · hidden' : ''))), btn('Add a product', '', () => productSheet()), btn('Load a medicine list', '', setupSheet)),
       h('div', { class: 'card' }, h('h2', { text: 'Start fresh' }), h('p', { class: 'small muted', text: 'For clearing practice entries.' }), btn('Erase everything', 'warn', eraseSheet)), h('p', { class: 'small muted', text: 'Wellness ' + Store.APP + '. A record, not medical advice.' })));
   }
 
@@ -640,7 +668,7 @@
   function writeCopy() {
     if (!Store.loaded || !one) return true;             // only the shared icon has a Training that reads it
     try {
-      const x = M.handoff(M.derive(Store.events), today()), read = () => { try { return JSON.parse(localStorage.getItem(COPY)); } catch (e) { return null; } };
+      const x = M.handoff(M.derive(Store.events), today(), Store.meta.gone), read = () => { try { return JSON.parse(localStorage.getItem(COPY)); } catch (e) { return null; } };
       const same = c => !!c && c.v === 1 && JSON.stringify([c.days, c.weeks]) === JSON.stringify([x.days, x.weeks]);
       if (same(read())) return true;
       localStorage.setItem(COPY, JSON.stringify(Object.assign({ v: 1, updated: now() }, x))); return same(read());
@@ -657,26 +685,42 @@
     if (await window.Room.training()) return true;
     toast('Open Training once with a connection first');
   }
+  // Opening Training can take a few seconds on a weak signal, so taps wait until then: otherwise a form opened in the meantime would vanish.
+  // If Training doesn't open, this page carries on.
+  let leaving = false;                                     // not root.inert: an open form sets that too
+  // By hand there's more time: the first load of Training on a slow connection can take far longer than opening its saved copy.
+  const byHand = () => leave(true);
+  async function leave(hand) {
+    if (leaving) return;
+    leaving = root.inert = true;
+    try {
+      if (await toTraining()) {
+        if (hand) toast('Opening Training…', null, null, false, 20000);
+        await new Promise(r => setTimeout(r, hand ? 20000 : 5000)); window.stop();
+        if (hand) toast('Training didn’t open. Check the connection and try again');
+      }
+    } finally { leaving = false; root.inert = !!ui.sheet; }
+  }
   function render() {
     d = M.derive(Store.events);
     if (!Store.loaded) {
-      if (ready) root.replaceChildren(h('main', { class: 'main' }, h('div', { class: 'banner', role: 'alert' }, h('h2', { text: 'Your entries can’t be read right now' }), h('p', { class: 'small', text: 'They’re most likely still there. Trying again every few seconds. If this stays, close the app fully and reopen it.' }), btn('Try again', '', () => Store.load()), one ? btn('Training ›', '', toTraining) : null)));
+      if (ready) root.replaceChildren(h('main', { class: 'main' }, h('div', { class: 'banner', role: 'alert' }, h('h2', { text: 'Your entries can’t be read right now' }), h('p', { class: 'small', text: 'They’re most likely still there. Trying again every few seconds. If this stays, close the app fully and reopen it.' }), btn('Try again', '', () => Store.load()), one ? btn('Training ›', '', byHand) : null)));
       return;
     }
     const y = window.scrollY, sub = ui.tab === 'log' && ui.page;
     const bad = Store.unsaved ? h('div', { class: 'banner', role: 'alert' }, h('h2', { text: Store.unsaved + (Store.unsaved === 1 ? ' entry isn’t' : ' entries aren’t') + ' saved' }), h('p', { class: 'small', text: 'Keep the app open. Try again, or export now so nothing is lost. Don’t log it twice.' }), h('div', { class: 'two' }, btn('Try again', '', async () => { await Store.retry(); toast(Store.unsaved ? 'Still not saving' : 'All saved', null, null, true); }), btn('Export now', '', exportSheet))) : null;
-    const title = sub ? { headache: 'Headache', medicine: 'Medicine' }[sub] : { log: 'Trial', history: 'History', settings: 'Settings' }[ui.tab];
+    const title = sub ? { headache: 'Headache', medicine: 'Medicine' }[sub] : { log: 'Wellness', history: 'History', settings: 'Settings' }[ui.tab];
     const browser = ui.tab === 'log' && !sub && !one ? h('p', { class: 'note', text: 'This is the browser copy. Add it to your home screen (Share, then Add to Home Screen) and use that icon: what you enter here stays here.' }) : null;
-    const welcome = ui.tab === 'log' && !sub && !d.products.size ? h('div', { class: 'card' }, h('h2', { text: 'Set up your medicines' }), h('p', { class: 'small muted', text: 'Coming from Headache Log or another phone? Restore that export first, before you enter anything. It brings your medicines along.' }), btn('Restore from an export', '', restoreSheet), btn('Load my medicines', 'go', setupSheet)) : null;
-    root.replaceChildren(h('main', { class: 'main' }, sub ? h('button', { type: 'button', class: 'link', text: '‹ Today', onclick: () => open(null) }) : null, h('header', { class: 'head' }, h('h1', { text: title, tabindex: '-1' }), h('span', { class: 'small muted', text: new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }) })), bad, h('div', { class: 'stack' }, browser, welcome, ui.tab === 'log' ? home() : ui.tab === 'history' ? history() : settings())),
+    const welcome = ui.tab === 'log' && !sub && !d.products.size ? h('div', { class: 'card panel' }, h('h2', { text: 'Set up your medicines' }), h('p', { class: 'small muted', text: 'Coming from Headache Log or another phone? Restore that export first, before you enter anything. It brings your medicines along.' }), btn('Restore from an export', '', restoreSheet), btn('Load my medicines', 'go', setupSheet)) : null;
+    root.replaceChildren(h('main', { class: 'main' + (sub === 'headache' ? ' still' : '') }, sub ? h('button', { type: 'button', class: 'link', text: '‹ Today', onclick: () => open(null) }) : null, h('header', { class: 'head' }, h('h1', { text: title, tabindex: '-1' }), h('span', { class: 'small muted', text: new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }) })), bad, h('div', { class: 'stack' }, browser, welcome, ui.tab === 'log' ? home() : ui.tab === 'history' ? history() : settings())),
       h('nav', { class: one ? 'tabs one' : 'tabs', 'aria-label': 'Sections' }, [['log', 'Today'], ['history', 'History'], ['settings', 'Settings']].map(([k, t]) => h('button', { type: 'button', text: t, 'aria-current': ui.tab === k ? 'page' : null, onclick: () => { ui.tab = k; go(null); } })),
-        one ? h('button', { type: 'button', text: 'Training ›', onclick: toTraining }) : null));
+        one ? h('button', { type: 'button', text: 'Training ›', onclick: byHand }) : null));
     window.scrollTo(0, y);
   }
 
   ui.seen = today();                                       // on a new day the app comes back on the Today screen
   Store.subscribe(render);
-  const slow = setTimeout(() => { if (!Store.loaded) root.replaceChildren(h('main', { class: 'main' }, h('p', { class: 'muted', text: 'Opening…' }), one ? btn('Training ›', '', toTraining) : null)); }, 800);
+  const slow = setTimeout(() => { if (!Store.loaded) root.replaceChildren(h('main', { class: 'main' }, h('p', { class: 'muted', text: 'Opening…' }), one ? btn('Training ›', '', byHand) : null)); }, 800);
   (async function start() {
     const ok = await Store.load(); clearTimeout(slow); ready = true; render();
     if (!ok) { setTimeout(start, 3000); return; }
@@ -685,15 +729,10 @@
   let worker = null;
   const checkCopy = () => { if (worker && worker.active) { worker.active.postMessage('check-offline-copy'); worker.update().catch(() => {}); } };
   const back = () => { Store.refresh(); if (ui.seen !== today()) { ui.seen = today(); ui.page = null; ui.tab = 'log'; } closeOld(true); if (!ui.sheet) render(); checkCopy(); };
-  // During a workout, coming back to the Today screen opens Training. That can take a few seconds on a weak signal, so taps wait until then:
-  // otherwise a form opened in the meantime would vanish. If Training doesn't open, this page carries on as after any other return.
-  let leaving = false;                                     // not root.inert: an open form sets that too
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible' || leaving) return;
     if (!(one && window.Room.live() && ui.tab === 'log' && !ui.page && !ui.sheet && Store.loaded && !Store.unsaved)) { back(); return; }
-    leaving = root.inert = true;
-    try { if (await toTraining()) { await new Promise(r => setTimeout(r, 5000)); window.stop(); } } finally { leaving = false; root.inert = !!ui.sheet; }
-    back();
+    await leave(); back();                                 // during a workout, coming back to the Today screen opens Training
   });
   setInterval(() => { if (document.visibilityState !== 'visible') return; closeOld(false); if (!ui.sheet) render(); }, 60000);
   if ('serviceWorker' in navigator) {

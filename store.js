@@ -2,7 +2,7 @@
 // Store: keeps every entry in this app's own database on the phone. Entries are only ever added; a fix is a new entry.
 // This address is shared with the owner's other apps, so nothing here touches any database but 'wellness'.
 const Store = (() => {
-  const APP = '0.9.0', V = 1, DB = 'wellness', FORMAT = 'wellness', READS = ['wellness', 'headache-log']; // Headache Log exports are the same log, earlier on
+  const APP = '1.0.0', V = 1, DB = 'wellness', FORMAT = 'wellness', READS = ['wellness', 'headache-log']; // Headache Log exports are the same log, earlier on
   const SETUP = new Set(['product', 'question']); // a phone holding only these counts as empty
   const M = HLModel, listeners = new Set();
   let db = null, events = [], ids = new Set(), unsaved = [], lastMs = 0, logId = '', meta = {}, openError = '', failed = false, loaded = false, retrying = null;
@@ -42,11 +42,7 @@ const Store = (() => {
   function take(list) { for (const e of list) if (!ids.has(e.id)) { freeze(e); ids.add(e.id); events.push(e); if (e.ms > lastMs) lastMs = e.ms; } }
   async function load() {
     try {
-      const got = { events: [], meta: {} };
-      await safe(['events', 'meta'], 'readonly', tx => {
-        got.meta = {}; tx.objectStore('events').getAll().onsuccess = e => { got.events = e.target.result; };
-        tx.objectStore('meta').openCursor().onsuccess = e => { const c = e.target.result; if (c) { got.meta[c.key] = c.value; c.continue(); } };
-      });
+      const got = await stored();
       take(got.events); meta = Object.assign(got.meta, meta); logId = meta.logId || logId;
       if (!logId) { logId = 'log-' + rnd(12); await setMeta('logId', logId); }
       loaded = true; if (!unsaved.length) openError = ''; wording();
@@ -57,10 +53,25 @@ const Store = (() => {
   async function refresh() {
     if (!loaded) { await load(); return; }
     try {
-      const n = await safe(['events'], 'readonly', tx => tx.objectStore('events').count());
-      if (n !== events.length - unsaved.length) { take(await safe(['events'], 'readonly', tx => tx.objectStore('events').getAll())); emit(); }
+      let n = 0, id; await safe(['events', 'meta'], 'readonly', tx => { tx.objectStore('events').count().onsuccess = e => { n = e.target.result; }; tx.objectStore('meta').get('logId').onsuccess = e => { id = e.target.result; }; });
+      // Another log id: the other copy erased or restored. What is in memory here is the old log, so everything is read again.
+      // Fewer entries than there should be means the same.
+      if (id && (id !== logId || n < events.length - unsaved.length)) { await reload(); emit(); } else if (n !== events.length - unsaved.length) { take(await safe(['events'], 'readonly', tx => tx.objectStore('events').getAll())); emit(); }
     } catch (e) { /* the next save will report it */ }
     if (unsaved.length) retry();
+  }
+
+  // Reads everything as it is stored now. Entries this copy hasn't been able to store yet are kept.
+  async function reload() {
+    const got = await stored(); events = []; ids = new Set(); take(got.events); take(unsaved); meta = got.meta; logId = meta.logId || logId;
+  }
+  async function stored() {
+    const got = { events: [], meta: {} };
+    await safe(['events', 'meta'], 'readonly', tx => {
+      got.meta = {}; tx.objectStore('events').getAll().onsuccess = e => { got.events = e.target.result; };
+      tx.objectStore('meta').openCursor().onsuccess = e => { const c = e.target.result; if (c) { got.meta[c.key] = c.value; c.continue(); } };
+    });
+    return got;
   }
 
   // ---------- writing ----------
@@ -98,7 +109,7 @@ const Store = (() => {
     const list = events.slice().sort((a, b) => a.ms - b.ms || (a.id < b.id ? -1 : 1));
     const body = list.map(e => JSON.stringify(e)).join('\n'), now = Date.now(), at = M.iso(now);
     const head = { format: FORMAT, v: V, app: APP, log: logId, exported: at, count: list.length, sha256: await sha256(body) };
-    return { name: 'TRIAL Wellness ' + at.slice(0, 10) + ' ' + at.slice(11, 19).replace(/:/g, '') + '.txt', text: JSON.stringify(head) + '\n' + (body ? body + '\n' : '') + 'END\n', count: list.length };
+    return { name: 'Wellness ' + at.slice(0, 10) + ' ' + at.slice(11, 19).replace(/:/g, '') + '.txt', text: JSON.stringify(head) + '\n' + (body ? body + '\n' : '') + 'END\n', count: list.length };
   }
   async function readExport(text) {
     const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
@@ -119,15 +130,35 @@ const Store = (() => {
   async function restore(r) {
     if (!r.empty) { const ok = await add(r.fresh); await wording(); return ok; }
     const theirs = new Set(r.list.filter(e => e.type === 'product').map(e => e.pid));
-    await replaceAll(r.list.concat(events.filter(e => e.type === 'product' && !theirs.has(e.pid))), r.head.log); return true;
+    // Another copy of the app may have saved something since the file was picked, so what counts is what is stored at this very moment.
+    // Entries this copy hasn't been able to store yet count too.
+    const done = await replaceAll(stored => { const now = stored.concat(unsaved); return now.every(e => SETUP.has(e.type)) ? r.list.concat(now.filter(e => e.type === 'product' && !theirs.has(e.pid))) : null; }, r.head.log);
+    // The phone can store everything and still report a failure. The second try then finds the file's own entries.
+    if (!done) { await refresh(); if (r.list.every(e => ids.has(e.id))) return true; throw new Error('This phone isn’t empty any more, so nothing was changed. Pick the file again.'); }
+    return true;
   }
-  // One step on the phone: either all of it happens or none of it. Only this app's own two tables.
-  async function replaceAll(list, id) {
-    await safe(['events', 'meta'], 'readwrite', tx => { const s = tx.objectStore('events'), q = tx.objectStore('meta'); s.clear(); q.clear(); list.forEach(e => s.put(e)); q.put(id, 'logId'); });
-    events = []; ids = new Set(); unsaved = []; meta = { logId: id }; logId = id; failed = false; openError = ''; take(list); await wording(); emit();
+  // One step on the phone: either all of it happens or none of it. Only this app's own two tables. fill gets the entries as they are stored now
+  // and returns the new ones, or null to leave everything alone.
+  async function replaceAll(fill, id) {
+    let list = null, gone;
+    await safe(['events', 'meta'], 'readwrite', tx => {
+      const s = tx.objectStore('events'), q = tx.objectStore('meta'); list = null;
+      q.get('gone').onsuccess = g => { s.getAll().onsuccess = e => {
+        const old = e.target.result, x = fill(old); if (!x) return;
+        list = x; gone = erased(old.concat(unsaved), g.target.result); s.clear(); q.clear(); list.forEach(y => s.put(y)); q.put(id, 'logId'); if (gone) q.put(gone, 'gone');
+      }; };
+    });
+    if (!list) return false;
+    events = []; ids = new Set(); unsaved = []; meta = { logId: id }; if (gone) meta.gone = gone; logId = id; failed = false; openError = ''; take(list); await wording(); emit(); return true;
+  }
+  // The days and weeks whose answers went to the training tracker before the log was replaced. The tracker keeps old answers for a day that
+  // is missing from its copy, so these have to stay in it, empty (see handoff in model.js). Dates only, never an answer.
+  function erased(old, was) {
+    const x = M.handoff(M.derive(old), M.dayOf(M.iso(Date.now())), was), days = Object.keys(x.days).sort(), weeks = Object.keys(x.weeks).sort();
+    return days.length || weeks.length ? { days, weeks } : undefined;
   }
   // A new log id tells the PC this is a fresh start. The medicine list stays.
-  const erase = keep => replaceAll(keep || [], 'log-' + rnd(12));
+  const erase = keep => replaceAll(() => keep || [], 'log-' + rnd(12));
 
   setInterval(() => { if (failed && unsaved.length) retry(); }, 10000);
   return { APP, load, refresh, make, add, retry, setMeta, exportFile, readExport, restore, erase,

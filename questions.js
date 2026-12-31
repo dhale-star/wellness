@@ -28,22 +28,25 @@
     // WHO-5, official English wording and order. (c) World Health Organization, CC BY-NC-SA 3.0 IGO. Do not edit.
     WHO: [[5, 'All of the time'], [4, 'Most of the time'], [3, 'More than half of the time'], [2, 'Less than half of the time'], [1, 'Some of the time'], [0, 'At no time']]
   };
-  // The first day (a Monday) that the morning check and weekly check-in are answered here. Earlier days belong to the training tracker: handing it
-  // a half-filled day or week would blank what is already there. If the move happens later, change this date before publishing.
-  const START = '2026-12-28'; // TRIAL build: the real one is 2027-01-04
+  // The first day that the morning check is answered here, and the Monday of the first week that the weekly check-in is. Earlier ones belong to the
+  // training tracker: handing it a half-filled day or week would blank what is already there. If the move happens later, change both before publishing.
+  const START = '2027-01-01', WEEK_START = '2026-12-28';
   const MORNING = '1 = worst, 5 = best, except where marked.', WEEK = 'Saturday or Sunday morning: after the bathroom, before food or training. Same day, same tape, same spots every week.';
   const WHO = 'Please indicate for each of the five statements which is closest to how you have been feeling over the last two weeks.';
   const HOW = ['Arm: left, flexed, around the biggest point.', 'Chest: around the nipple line, arms down, after a normal breath out.', 'Waist: around the navel, relaxed, after a normal breath out.', 'Thigh: left, standing, halfway between the hip crease and the top of the kneecap.', 'Tape snug on the skin, not pressing in. Skip a field rather than guess.'];
   const stages = Object.entries(C.STAGE).map(([k, v]) => [k, v[0] + ': ' + v[1].charAt(0).toLowerCase() + v[1].slice(1)]);
   const q = (key, label, scale, more) => Object.assign({ key, text: label, heading: '', help: '', scale }, more);
   const old = { since: true }; // asked in the same words since Headache Log 1.0.0, so its start is the first answer in the log
-  const m = { heading: MORNING, start: START }, d = { start: START }, w = { heading: WEEK, help: HOW.join('\n'), start: START }, who = { heading: WHO };
+  const m = { heading: MORNING, start: START }, d = { start: START }, w = { heading: WEEK, help: HOW.join('\n'), start: WEEK_START }, who = { heading: WHO };
   const LIST = [
-    q('morning.sleep_q', 'Sleep quality', score, m), q('morning.rested', 'Rested', score, m), q('morning.sore', 'Soreness (5 = very sore)', score, m), q('morning.stress', 'Stress (5 = very stressed)', score, m), q('morning.mot', 'Motivation', score, m),
+    q('morning.sleep_q', 'Sleep quality', score, m),
+    // About the night before that morning, like sleep quality. 0 is an answer (slept through), never "empty". It stays in Wellness: the tracker has no such question.
+    q('morning.wakeups', 'Times woken up', { kind: 'score', min: 0, max: 5, anchors: [[0, 'Slept through'], [5, '5 or more']] }, { help: 'Wake-ups that mattered last night, whatever the reason. Your Watch can help you judge. 0 = slept through.', start: START }),
+    q('morning.rested', 'Rested', score, m), q('morning.sore', 'Soreness (5 = very sore)', score, m), q('morning.stress', 'Stress (5 = very stressed)', score, m), q('morning.mot', 'Motivation', score, m),
     q('morning.act_min', 'Walk / cardio (min)', num('min', 0, 1440), d), q('morning.sleep_h', 'Sleep hours (only if your Watch missed last night)', num('h', 0, 16), d), q('morning.z2_min', 'Zone 2 session (min)', num('min', 0, 1440), d),
     q('morning.note', 'Note', text, { help: 'Anything unusual: sleep, child, work, illness', start: START }),
     q('weekly.bw_kg', 'Bodyweight (kg)', num('kg', 30, 250), w), q('weekly.arm_l_cm', 'Left arm (cm)', num('cm', 10, 80), w), q('weekly.chest_cm', 'Chest (cm)', num('cm', 40, 200), w), q('weekly.waist_cm', 'Waist (cm)', num('cm', 40, 200), w), q('weekly.thigh_l_cm', 'Left thigh (cm)', num('cm', 20, 120), w),
-    q('weekly.note', 'Anything worth knowing', text, { help: 'Illness, travel, a rough week, wins', start: START }),
+    q('weekly.note', 'Anything worth knowing', text, { help: 'Illness, travel, a rough week, wins', start: WEEK_START }),
     q('bedtime.grade', 'Worst headache, even if it was brief', pick(C.GRADE), old),
     q('bedtime.tight', 'Worst neck or trap tightness, before any painkiller helped', { kind: 'score', min: 0, max: 10, anchors: [[0, 'Nothing'], [3, 'Noticeable'], [5, 'Distracting'], [7, 'Hard to ignore'], [10, 'The worst I’ve had']] }, old),
     q('bedtime.side', 'Which side', pick(C.SIDE), old), q('bedtime.after', 'Day after the {worst} one: how did you feel?', pick(C.AFTER.concat([['none', 'Normal']]), true), old),
@@ -72,6 +75,6 @@
     for (const [key, e] of now) if (!by[key] && !e.retired) out.push({ key, text: e.text, heading: e.heading, help: e.help, scale: e.scale, from: today, retired: true });
     return out;
   }
-  root.WellQ = Object.assign({ START, LIST, by, missing, HOW, label: k => by[k].text, help: k => by[k].help }, C);
+  root.WellQ = Object.assign({ START, WEEK_START, LIST, by, missing, HOW, label: k => by[k].text, help: k => by[k].help }, C);
   if (typeof module !== 'undefined') module.exports = root.WellQ;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
