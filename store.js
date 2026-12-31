@@ -2,7 +2,7 @@
 // Store: keeps every entry in this app's own database on the phone. Entries are only ever added; a fix is a new entry.
 // This address is shared with the owner's other apps, so nothing here touches any database but 'wellness'.
 const Store = (() => {
-  const APP = '1.0.0', V = 1, DB = 'wellness', FORMAT = 'wellness', READS = ['wellness', 'headache-log']; // Headache Log exports are the same log, earlier on
+  const APP = '1.0.1', V = 1, DB = 'wellness', FORMAT = 'wellness', READS = ['wellness', 'headache-log']; // Headache Log exports are the same log, earlier on
   const SETUP = new Set(['product', 'question']); // a phone holding only these counts as empty
   const M = HLModel, listeners = new Set();
   let db = null, events = [], ids = new Set(), unsaved = [], lastMs = 0, logId = '', meta = {}, openError = '', failed = false, loaded = false, retrying = null;

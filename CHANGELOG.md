@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.1 (2026-12-31)
+- One bottom bar for Wellness and Training, the same in both: Today, Training, History, Settings
+- Training can open a page here by its address: `../wellness/#history` and `../wellness/#settings`. Anything else opens Today
+- A tap on Training shows at once. "Opening Training…" only appears when it takes longer than half a second
+- The title and date stay at the top with a solid background, on every page
+- The open phone held upright: every number to tap is at least 44 wide
+
+## 1.0.0 (2026-12-31)
 Wellness carries on from Headache Log 1.1.0 (never published) at its own address, with its own storage.
 - Restores a Headache Log export completely and keeps the same log id
 - Morning check, weekly check-in and a monthly WHO-5; mood in the bedtime check

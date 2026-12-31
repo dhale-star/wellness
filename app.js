@@ -681,30 +681,36 @@
     for (let i = 0; i < 20 && Store.pending; i++) await new Promise(r => setTimeout(r, 100));   // let a save in progress finish
     if (Store.pending) { toast('Not switched: an entry isn’t saved yet. Try again, or export first'); return; }
     if (!writeCopy() && !warned) { warned = true; toast('Training may show older answers: the phone won’t store the new ones. Tap again to go anyway'); return; }
-    toast('Opening Training…');
+    document.querySelectorAll('.toast:has(button)').forEach(x => x.remove());      // an Undo tapped while the page closes would never be stored
     if (await window.Room.training()) return true;
     toast('Open Training once with a connection first');
   }
   // Opening Training can take a few seconds on a weak signal, so taps wait until then: otherwise a form opened in the meantime would vanish.
   // If Training doesn't open, this page carries on.
-  let leaving = false;                                     // not root.inert: an open form sets that too
+  let leaving = false, going = false;                                     // not root.inert: an open form sets that too
   // By hand there's more time: the first load of Training on a slow connection can take far longer than opening its saved copy.
   const byHand = () => leave(true);
   async function leave(hand) {
     if (leaving) return;
-    leaving = root.inert = true;
+    leaving = root.inert = true; going = !!hand; markTab();        // a tap shows at once; words only if it takes a while
+    const say = setTimeout(() => toast('Opening Training…', null, null, false, 20000), 500);
     try {
       if (await toTraining()) {
-        if (hand) toast('Opening Training…', null, null, false, 20000);
-        await new Promise(r => setTimeout(r, hand ? 20000 : 5000)); window.stop();
+        await new Promise(r => setTimeout(r, hand ? 20000 : 5000)); window.stop(); clearTimeout(say); document.querySelectorAll('.toast').forEach(x => x.remove());
         if (hand) toast('Training didn’t open. Check the connection and try again');
       }
-    } finally { leaving = false; root.inert = !!ui.sheet; }
+    } finally { clearTimeout(say); leaving = going = false; root.inert = !!ui.sheet; markTab(); }
   }
+  const markTab = () => document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.tab === (going ? 'training' : ui.tab)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  // The bar is the same as Training's, in the same place: changing its size, spacing or colours means changing both.
+  const bar = () => h('nav', { class: one ? 'tabs one' : 'tabs', 'aria-label': 'Sections' }, [['log', 'Today'], one ? ['training', 'Training'] : null, ['history', 'History'], ['settings', 'Settings']].filter(Boolean).map(([k, t]) =>
+    h('button', { type: 'button', text: t, 'data-tab': k, 'aria-current': (going ? 'training' : ui.tab) === k ? 'page' : null, onclick: k === 'training' ? byHand : () => { ui.tab = k; go(null); } })));
+  // Stays at the top with a solid background from the very edge: the iPhone blurs what it finds under its status bar.
+  const header = (title, back) => h('header', { class: 'top' }, back || null, h('div', { class: 'head' }, h('h1', { text: title, tabindex: '-1' }), h('span', { class: 'small muted', text: new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }) })));
   function render() {
     d = M.derive(Store.events);
     if (!Store.loaded) {
-      if (ready) root.replaceChildren(h('main', { class: 'main' }, h('div', { class: 'banner', role: 'alert' }, h('h2', { text: 'Your entries can’t be read right now' }), h('p', { class: 'small', text: 'They’re most likely still there. Trying again every few seconds. If this stays, close the app fully and reopen it.' }), btn('Try again', '', () => Store.load()), one ? btn('Training ›', '', byHand) : null)));
+      if (ready) root.replaceChildren(h('main', { class: 'main' }, header('Wellness'), h('div', { class: 'banner', role: 'alert' }, h('h2', { text: 'Your entries can’t be read right now' }), h('p', { class: 'small', text: 'They’re most likely still there. Trying again every few seconds. If this stays, close the app fully and reopen it.' }), btn('Try again', '', () => Store.load()), one ? btn('Training ›', '', byHand) : null)));
       return;
     }
     const y = window.scrollY, sub = ui.tab === 'log' && ui.page;
@@ -712,15 +718,16 @@
     const title = sub ? { headache: 'Headache', medicine: 'Medicine' }[sub] : { log: 'Wellness', history: 'History', settings: 'Settings' }[ui.tab];
     const browser = ui.tab === 'log' && !sub && !one ? h('p', { class: 'note', text: 'This is the browser copy. Add it to your home screen (Share, then Add to Home Screen) and use that icon: what you enter here stays here.' }) : null;
     const welcome = ui.tab === 'log' && !sub && !d.products.size ? h('div', { class: 'card panel' }, h('h2', { text: 'Set up your medicines' }), h('p', { class: 'small muted', text: 'Coming from Headache Log or another phone? Restore that export first, before you enter anything. It brings your medicines along.' }), btn('Restore from an export', '', restoreSheet), btn('Load my medicines', 'go', setupSheet)) : null;
-    root.replaceChildren(h('main', { class: 'main' + (sub === 'headache' ? ' still' : '') }, sub ? h('button', { type: 'button', class: 'link', text: '‹ Today', onclick: () => open(null) }) : null, h('header', { class: 'head' }, h('h1', { text: title, tabindex: '-1' }), h('span', { class: 'small muted', text: new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }) })), bad, h('div', { class: 'stack' }, browser, welcome, ui.tab === 'log' ? home() : ui.tab === 'history' ? history() : settings())),
-      h('nav', { class: one ? 'tabs one' : 'tabs', 'aria-label': 'Sections' }, [['log', 'Today'], ['history', 'History'], ['settings', 'Settings']].map(([k, t]) => h('button', { type: 'button', text: t, 'aria-current': ui.tab === k ? 'page' : null, onclick: () => { ui.tab = k; go(null); } })),
-        one ? h('button', { type: 'button', text: 'Training ›', onclick: byHand }) : null));
+    root.replaceChildren(h('main', { class: 'main' + (sub === 'headache' ? ' still' : '') }, header(title, sub ? h('button', { type: 'button', class: 'link', text: '‹ Today', onclick: () => open(null) }) : null), bad, h('div', { class: 'stack' }, browser, welcome, ui.tab === 'log' ? home() : ui.tab === 'history' ? history() : settings())),
+      bar());
     window.scrollTo(0, y);
   }
 
+  // Training opens a page here by its address: ../wellness/#history or #settings. Read once, then taken out of the address again.
+  if (location.href.includes('#')) { ui.tab = { '#history': 'history', '#settings': 'settings' }[location.hash] || 'log'; window.history.replaceState(null, '', location.pathname + location.search); }
   ui.seen = today();                                       // on a new day the app comes back on the Today screen
   Store.subscribe(render);
-  const slow = setTimeout(() => { if (!Store.loaded) root.replaceChildren(h('main', { class: 'main' }, h('p', { class: 'muted', text: 'Opening…' }), one ? btn('Training ›', '', byHand) : null)); }, 800);
+  const slow = setTimeout(() => { if (!Store.loaded) root.replaceChildren(h('main', { class: 'main' }, header('Wellness'), h('p', { class: 'muted', text: 'Opening…' }), one ? btn('Training ›', '', byHand) : null)); }, 800);
   (async function start() {
     const ok = await Store.load(); clearTimeout(slow); ready = true; render();
     if (!ok) { setTimeout(start, 3000); return; }
