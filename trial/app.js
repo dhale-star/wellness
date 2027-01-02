@@ -631,7 +631,7 @@
       // Normally one week. When Training is open on another week, this week comes along.
       for (let w = null, n = 0; n < 2; n++) try {
         const x = await window.Room.give(w); weeks.push(x); if (x.any) parts.push({ name: 'Training' + (n ? ', week ' + x.week : ''), words: 'A dummy for the Training file', file: file(x.name, x.text), saved: x.saved }); w = x.also; if (!w) break;
-      } catch (e) { lost.push('Training isn’t in it: ' + e.message + '. Open Training and press Save to Files there.'); break; }
+      } catch (e) { lost.push((n ? 'Training, week ' + w + ', isn’t in it: ' : 'Training isn’t in it: ') + e.message + '. Open Training' + (n ? ', pick week ' + w + ' under “Viewing week”' : '') + ' and press Save to Files there.'); break; }
     }
     for (const [S, name] of onlyFood ? [[FoodStore, 'Food']] : [[Store, 'Wellness'], [FoodStore, 'Food']]) {
       if (S === FoodStore && S.loaded && !S.count) continue;
@@ -697,7 +697,7 @@
     return h('div', { class: 'cols' }, h('div', { class: 'col' }, h('div', { class: 'card' }, h('h2', { text: 'Your data' }), h('p', { class: 'small muted', text: Store.count + ' entries on this phone. ' + (last ? 'Last export ' + when(last) + '.' : 'Not exported yet.') }), btn('Export', 'go', () => exportSheet()), btn('Restore from an export', '', restoreSheet)),
       h('div', { class: 'card' }, h('h2', { text: 'Mark a change' }), h('p', { class: 'small muted', text: 'A new treatment, chair or habit. The report compares before and after.' }), btn('Mark a change', '', () => markerSheet()))),
     h('div', { class: 'col' }, food.settings(), h('div', { class: 'card' }, h('h2', { text: 'Medicines' }), [...d.products.values()].map(p => btn(p.now.name, 'listbtn', () => productSheet(p.pid), mainIng(p.now) + (p.now.confirmed ? '' : ' · unconfirmed') + (p.now.hidden ? ' · hidden' : ''))), btn('Add a product', '', () => productSheet()), btn('Load a medicine list', '', setupSheet)),
-      h('div', { class: 'card' }, h('h2', { text: 'Start fresh' }), h('p', { class: 'small muted', text: 'For clearing practice entries.' }), btn('Erase Wellness entries', 'warn', eraseWellness), FoodStore.loaded && FoodStore.count ? btn('Erase food entries', 'warn', eraseFood) : null), h('p', { class: 'small muted', text: 'Food test, build 2. Wellness ' + Store.APP + '. A record, not medical advice.' })));
+      h('div', { class: 'card' }, h('h2', { text: 'Start fresh' }), h('p', { class: 'small muted', text: 'For clearing practice entries.' }), btn('Erase Wellness entries', 'warn', eraseWellness), FoodStore.loaded && FoodStore.count ? btn('Erase food entries', 'warn', eraseFood) : null), h('p', { class: 'small muted', text: 'Food test, build 3. Wellness ' + Store.APP + '. A record, not medical advice.' })));
   }
 
   // ---------- the copy for Training ----------
@@ -717,10 +717,11 @@
   Store.subscribe(writeCopy);
 
   // ---------- frame ----------
-  async function toTraining() {
+  async function toTraining(hand) {
     for (let i = 0; i < 20 && (Store.pending || FoodStore.pending); i++) await new Promise(r => setTimeout(r, 100));   // let a save in progress finish
     if (Store.pending) { toast('Not switched: an entry isn’t saved yet. Try again, or export first'); return; }
-    if (FoodStore.pending && !foodWarned) { foodWarned = true; toast('A food entry isn’t stored yet, and would be lost. Export your food first, or tap again to go anyway'); return; }
+    if (!FoodStore.pending) foodWarned = false;
+    else if (!hand || !foodWarned) { foodWarned = !!hand; toast('A food entry isn’t stored yet, and would be lost. Export your food first, or tap Training again to go anyway'); return; }
     if (!writeCopy() && !warned) { warned = true; toast('Training may show older answers: the phone won’t store the new ones. Tap again to go anyway'); return; }
     document.querySelectorAll('.toast:has(button)').forEach(x => x.remove());      // an Undo tapped while the page closes would never be stored
     if (await window.Room.training()) return true;
@@ -736,7 +737,7 @@
     leaving = root.inert = true; going = !!hand; markTab();        // a tap shows at once; words only if it takes a while
     const say = setTimeout(() => toast('Opening Training…', null, null, false, 20000), 500);
     try {
-      if (await toTraining()) {
+      if (await toTraining(hand)) {
         await new Promise(r => setTimeout(r, hand ? 20000 : 5000)); window.stop(); clearTimeout(say); document.querySelectorAll('.toast').forEach(x => x.remove());
         if (hand) toast('Training didn’t open. Check the connection and try again');
       }
@@ -760,7 +761,7 @@
     const y = window.scrollY, sub = ui.tab === 'log' && ui.page;
     const bad = unsaved(Store, n => n + (n === 1 ? ' entry' : ' entries'), 'export now', () => exportSheet());
     const title = fh ? fh.title : sub ? { headache: 'Headache', medicine: 'Medicine' }[sub] : { log: 'Wellness', history: 'History', settings: 'Settings' }[ui.tab];
-    const browser = ui.tab === 'log' && !sub && !one ? h('p', { class: 'note', text: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'Food test, build 2. Only Food works here. Keep using your normal Wellness for checks, headaches and workouts.' : 'Food test: tap Share, then Add to Home Screen, and use the new icon. What you enter on this page stays on this page.' }) : null;
+    const browser = ui.tab === 'log' && !sub && !one ? h('p', { class: 'note', text: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'Food test, build 3. Only Food works here. Keep using your normal Wellness for checks, headaches and workouts.' : 'Food test: tap Share, then Add to Home Screen, and use the new icon. What you enter on this page stays on this page.' }) : null;
     const welcome = false ? h('div', { class: 'card panel' }, h('h2', { text: 'Set up your medicines' }), h('p', { class: 'small muted', text: 'Coming from Headache Log or another phone? Restore that export first, before you enter anything. It brings your medicines along.' }), btn('Restore from an export', '', restoreSheet), btn('Load my medicines', 'go', setupSheet)) : null;
     root.replaceChildren(h('main', { class: 'main' + (sub === 'headache' ? ' still' : '') }, header(title, lead || (sub ? h('button', { type: 'button', class: 'link', text: '‹ Today', onclick: () => open(null) }) : null), fh && fh.date), bad, unsaved(FoodStore, food.entries, 'export your food now', () => exportSheet(true)), h('div', { class: 'stack' }, browser, welcome, ui.tab === 'log' ? home() : ui.tab === 'history' ? history() : settings())),
       bar());
@@ -784,7 +785,7 @@
   const back = () => { Store.refresh(); FoodStore.refresh(); if (ui.seen !== today()) { ui.seen = today(); ui.page = null; ui.tab = 'log'; } closeOld(true); if (!ui.sheet) render(); checkCopy(); };
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible' || leaving) return;
-    if (!(one && window.Room.live() && ui.tab === 'log' && !ui.page && !ui.sheet && Store.loaded && !Store.unsaved)) { back(); return; }
+    if (!(one && window.Room.live() && ui.tab === 'log' && !ui.page && !ui.sheet && Store.loaded && !Store.unsaved && !FoodStore.pending)) { back(); return; }
     await leave(); back();                                 // during a workout, coming back to the Today screen opens Training
   });
   setInterval(() => { if (document.visibilityState !== 'visible') return; closeOld(false); if (!ui.sheet) render(); }, 60000);
