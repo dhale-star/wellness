@@ -43,6 +43,8 @@
     // About the night before that morning, like sleep quality. 0 is an answer (slept through), never "empty". It stays in Wellness: the tracker has no such question.
     q('morning.wakeups', 'Times woken up', { kind: 'score', min: 0, max: 5, anchors: [[0, 'Slept through'], [5, '5 or more']] }, { help: 'Wake-ups that mattered last night, whatever the reason. Your Watch can help you judge. 0 = slept through.', start: START }),
     q('morning.rested', 'Rested', score, m), q('morning.sore', 'Soreness (5 = very sore)', score, m), q('morning.stress', 'Stress (5 = very stressed)', score, m), q('morning.mot', 'Motivation', score, m),
+    // On the days there is one. The week's average stands in for the weekly check-in's own question (weekWeight in model.js).
+    q('morning.bw_kg', 'Bodyweight (kg), if you weighed yourself', num('kg', 30, 250), { help: 'After the bathroom, before food. A few mornings a week is enough.', start: START }),
     q('morning.act_min', 'Walk / cardio (min)', num('min', 0, 1440), d), q('morning.sleep_h', 'Sleep hours (only if your Watch missed last night)', num('h', 0, 16), d), q('morning.z2_min', 'Zone 2 session (min)', num('min', 0, 1440), d),
     q('morning.note', 'Note', text, { help: 'Anything unusual: sleep, child, work, illness', start: START }),
     q('weekly.bw_kg', 'Bodyweight (kg)', num('kg', 30, 250), w), q('weekly.arm_l_cm', 'Left arm (cm)', num('cm', 10, 80), w), q('weekly.chest_cm', 'Chest (cm)', num('cm', 40, 200), w), q('weekly.waist_cm', 'Waist (cm)', num('cm', 40, 200), w), q('weekly.thigh_l_cm', 'Left thigh (cm)', num('cm', 20, 120), w),

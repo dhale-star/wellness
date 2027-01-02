@@ -135,12 +135,12 @@
       const t = o.target; if (!isDay(t.from) || !GOALS.includes(t.goal)) stop('The targets need a start date and a goal of gain, hold or lose');
       const miss = NUT.find(k => typeof t[k] !== 'number'); if (miss) stop('The targets have no ' + WORD[miss]); if (!inside(t, TARGET)) stop('A target is too high or too low');
       r.target = Object.assign({ from: t.from, goal: t.goal, note: text(t.note, 120) || null }, mapOf(k => tenth(t[k])));
-      r.sameTarget = d.targets.some(x => x.from === r.target.from && x.goal === r.target.goal && NUT.every(k => x[k] === r.target[k]));
+      const x = d.targets.filter(t => t.from === r.target.from).pop(); r.sameTarget = !!x && x.goal === r.target.goal && NUT.every(k => x[k] === r.target[k]);      // only the last word for that day counts
     }
     r.only = !foods.length && !meals.length; return r;
   }
 
-  const F = { AMOUNTS, MACROS, NUT, GOALS, LIMIT, TARGET, whole, tenth, derive, targetOf, coming, info, base, tally, average, lastWeek, copy, mealItems, sum, buttons, left, number, check, inside, isDay, nameTaken, readList };
+  const F = { AMOUNTS, MACROS, NUT, GOALS, LIMIT, TARGET, whole, tenth, derive, targetOf, coming, info, tally, average, lastWeek, copy, sum, buttons, left, number, check, inside, isDay, nameTaken, readList };
   root.FoodModel = F;
   if (typeof module !== 'undefined') module.exports = F;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -9,6 +9,7 @@ window.FoodUI = k => {
   const day = () => v.day || today(), fig = x => F.whole(x).toLocaleString('en-CA'), show = (x, key) => (x.est[key] ? '~' : '') + fig(x[key]);
   const long = x => new Date(x + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }), month = x => new Date(x + 'T12:00:00').toLocaleDateString('en-CA', { month: 'long', day: 'numeric' });
   const many = (n, one, more) => n + ' ' + (n === 1 ? one : more || one + 's');
+  const newId = p => p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const fix = (target, set) => S.make('correction', { target, set }), drop = (target, on) => S.make('correction', { target, deleted: on !== false });
   async function save(list, msg, undo) { if (!await S.add(list)) toast('Not stored yet. See the warning at the top.', null, null, true); else if (msg) toast(msg, undo ? 'Undo' : null, undo); }
   const view = (to, more) => { Object.assign(v, { day: null, arrange: false }, to); if (!more) v.more = false; k.go('food'); const t = document.querySelector('#app h1'); if (t) t.focus({ preventScroll: true }); };
@@ -81,8 +82,8 @@ window.FoodUI = k => {
   function foodSheet(fid) {
     const f = fid ? d().foods.get(fid) : null, name = fid ? 'food:' + fid : 'food', from = x => ({ name: x.name, brand: x.brand || '', serving: x.serving, kcal: String(x.kcal), p: String(x.p), c: String(x.c), f: String(x.f), batch: false, n: '' });
     const st = draft.get(name) || (f ? from(f.now) : { batch: false }), err = error(), line = h('p', { class: 'small muted live2', role: 'status' }), note = h('p', { class: 'small muted' }), box = h('div', { class: 'col' }); st.past = false;
-    // Entries that hold exactly the numbers being changed: only those can be part of the same mistake.
-    const was = f ? key(f.now) : '', hits = f ? Object.values(d().byDay).flat().filter(e => e.items.some(i => i.fid === fid)) : [], old = hits.filter(e => e.day < today() && e.items.some(i => i.fid === fid && key(i) === was));
+    // Entries that hold exactly the numbers being changed: only those can be part of the same mistake. Just corrected "from today"? Then also the numbers before that.
+    const was = f ? key(f.now) : '', prev = f && f.now.from === today() ? f.versions[f.versions.length - 2] : null, wrong = new Set([was].concat(prev && prev.brand === f.now.brand && prev.serving === f.now.serving ? key(prev) : [])), hits = f ? Object.values(d().byDay).flat().filter(e => e.items.some(i => i.fid === fid)) : [], old = hits.filter(e => e.day < today() && e.items.some(i => i.fid === fid && wrong.has(key(i)))), olds = f ? [...new Set(old.flatMap(e => e.items.filter(i => i.fid === fid && wrong.has(key(i))).map(i => fig(i.kcal))))].join(' or ') : '';
     const values = () => { const x = read(st), n = st.batch ? F.number(st.n) : 1; return { x, n, all: F.NUT.every(q => x[q] != null), one: n > 0 ? Object.fromEntries(F.NUT.map(q => [q, F.tenth(x[q] / n)])) : null }; };
     const say = () => { const { x, all, one } = values(); line.textContent = !all ? '' : !F.check(x).ok || !st.batch ? adds(x) : one ? 'One serving: ' + fig(one.kcal) + ' kcal, ' + fig(one.p) + ' g protein, ' + fig(one.c) + ' g carbs, ' + fig(one.f) + ' g fat.' : ''; };
     const touch = () => { draft.keep(name, st); say(); };
@@ -92,13 +93,13 @@ window.FoodUI = k => {
         field('Name', st, 'name', touch), h('div', { class: 'two' }, field('Brand (optional)', st, 'brand', touch), field('One serving is', st, 'serving', touch, { maxlength: '40', placeholder: '1 scoop' })),
         group('The numbers below are for', opts([[false, 'One serving'], [true, 'A whole batch']], () => !!st.batch, x => { st.batch = x; touch(); paint(); }, 'row')), st.batch ? field('The batch makes this many servings', st, 'n', touch, num) : null, h('div', { class: 'four' }, numbers(st, touch)), line,
         old.length ? group('Which days?', opts([[false, 'From today'], [true, 'Past days too']], () => st.past, x => { st.past = x; words(); }, 'row')) : null, f ? note : null].filter(Boolean)); say(); words(); };
-    const words = () => { use.textContent = st.past ? 'Fix past days too' : 'Use from today'; note.textContent = st.past ? 'Only for a mistake, not for a new brand. Corrects the ' + many(old.length, 'time') + ' you logged these numbers before today.' : 'Counts from today. Past days keep their numbers, and meals with this food follow along.'; };
+    const words = () => { use.textContent = st.past ? 'Fix past days too' : 'Use from today'; note.textContent = st.past ? 'Only for a mistake, not for a new brand. Corrects the ' + many(old.length, 'time') + ' you logged it with ' + olds + ' kcal before today.' : 'Counts from today. Past days keep their numbers, and meals with this food follow along.'; };
     const done = once(async logIt => {
       const nm = (st.name || '').trim(), taken = nm && F.nameTaken(d(), 'food', nm, fid), { x, n, all, one } = values(), big = st.batch ? 10 : 1;
       err.textContent = !nm ? 'Give it a name.' : taken ? 'You already have a food called ' + taken.name + '.' + (taken.hidden ? ' It’s hidden. Arrange can show it again.' : '') : !all ? 'Fill in all four numbers. 0 is fine.' : st.batch && !(n > 0) ? 'How many servings does the batch make?' : !F.inside(one, F.LIMIT) || x.kcal > 5000 * big || F.MACROS.some(q => x[q] > 1000 * big) ? 'One of the numbers is too high. Check them.' : '';
       if (err.textContent) return;
-      const e = S.make('food', Object.assign({ fid: fid || 'f-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: nm, brand: (st.brand || '').trim() || null, serving: (st.serving || '').trim() || '1 serving' }, one, { batch: st.batch ? Object.assign({ n }, x) : null, from: today() }));
-      const swap = (entry, all2) => fix(entry.id, { items: entry.items.map(i => i.fid === fid && (all2 || key(i) === was) ? F.copy(e, i.n) : i) });
+      const e = S.make('food', Object.assign({ fid: fid || newId('f'), name: nm, brand: (st.brand || '').trim() || null, serving: (st.serving || '').trim() || '1 serving' }, one, { batch: st.batch ? Object.assign({ n }, x) : null, from: today() }));
+      const swap = (entry, all2) => fix(entry.id, { items: entry.items.map(i => i.fid === fid && (all2 || wrong.has(key(i))) ? F.copy(e, i.n) : i) });
       const list = [e].concat(hits.filter(h2 => h2.day === today()).map(h2 => swap(h2, true)), st.past ? old.map(h2 => swap(h2)) : []);
       draft.drop(name); closeSheet(); if (!logIt) { await save(list, f ? st.past ? 'Past days fixed too' : 'Changed from today' : 'Saved ' + nm); return; }
       await save(list); await log({ kind: 'food', ref: e.fid, name: nm, items: [F.copy(e, 1)] });
@@ -118,7 +119,7 @@ window.FoodUI = k => {
     const done = once(async () => {
       const nm = (st.name || '').trim(), taken = nm && F.nameTaken(d(), 'meal', nm, mid);
       err.textContent = !nm ? 'Give it a name.' : taken ? 'You already have a meal called ' + taken.name + '.' + (taken.hidden ? ' It’s hidden. Arrange can show it again.' : '') : st.items.length < 2 ? 'Pick at least two foods.' : ''; if (err.textContent) return;
-      draft.drop(name); closeSheet(); await save(S.make('meal', { mid: mid || 'm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: nm, items: st.items }), 'Saved ' + nm);
+      draft.drop(name); closeSheet(); await save(S.make('meal', { mid: mid || newId('m'), name: nm, items: st.items }), 'Saved ' + nm);
     });
     const go = btn('Save meal', 'go', done); go.append(sub); box.append(field('Name', st, 'name', touch), h('h3', { text: 'Tap the foods in it' }), picks, amounts, m ? h('p', { class: 'small muted', text: 'Counts from the next time you log it.' }) : ''); paint();
     const el = sheet(m ? 'Change ' + m.name : 'New meal', [box], [err, m ? h('div', { class: 'two' }, btn('Hide this meal', '', once(() => { draft.drop(name); return hide(mid, true); })), go) : go], { onclose: () => draft.drop(name) }); if (!m) focus(el);
@@ -138,13 +139,13 @@ window.FoodUI = k => {
   }
 
   // ---------- targets and lists ----------
-  function goalSheet(given) {
+  function goalSheet(given, saved) {
     const t = given || F.targetOf(d(), today()), st = Object.assign({ goal: t ? t.goal : 'gain', from: given ? given.from : today() }, t ? Object.fromEntries(F.NUT.map(x => [x, String(t[x])])) : {}), err = error(), line = h('p', { class: 'small muted live2', role: 'status' });
     const touch = () => { const x = read(st); line.textContent = F.NUT.every(q => x[q] != null) ? adds(x) : ''; }, first = d().targets.length ? M.monday(today()) : null;
     const go = once(async () => {
       const x = read(st); err.textContent = F.NUT.some(q => x[q] == null) ? 'Fill in all four numbers.' : x.kcal < 800 || x.kcal > 8000 ? 'Calories should be between 800 and 8,000.' : !F.inside(x, F.TARGET) ? 'One of the numbers is too high. Check them.' : !F.isDay(st.from) ? 'Pick a start date.' : first && st.from < first ? 'It can start on ' + month(first) + ' at the earliest. Days before that keep their targets.' : '';
       if (err.textContent) return;
-      closeSheet(); const e = S.make('target', Object.assign({ from: st.from, goal: st.goal }, Object.fromEntries(F.NUT.map(q => [q, F.tenth(x[q])])), { note: given && given.note || null, src: given ? 'coach' : 'typed' })); await save(e, st.from > today() ? 'Saved. They start on ' + month(st.from) : 'Targets saved', () => save(drop(e.id)));
+      closeSheet(); const e = S.make('target', Object.assign({ from: st.from, goal: st.goal }, Object.fromEntries(F.NUT.map(q => [q, F.tenth(x[q])])), { note: given && given.note || null, src: given ? 'coach' : 'typed' })); if (saved) saved(); await save(e, st.from > today() ? 'Saved. They start on ' + month(st.from) : 'Targets saved', () => save(drop(e.id)));
     });
     touch(); sheet('Goal and targets', [h('div', { class: 'col' }, given && given.note ? h('p', { class: 'small muted', text: given.note }) : null, group('Goal', opts(F.GOALS.map(g => [g, GOAL[g]]), () => st.goal, g => { st.goal = g; }, 'row')), h('div', { class: 'four' }, numbers(st, touch)), line,
       h('label', { class: 'field' }, 'Starts', h('input', { type: 'date', value: st.from, min: first, oninput: e => { st.from = e.target.value; } })), h('p', { class: 'small muted', text: 'Earlier days are still judged by the targets you had then.' }))], [err, h('div', { class: 'two' }, btn('Paste from coach', '', () => loadSheet()), btn('Save targets', 'go', go))]);
@@ -171,7 +172,7 @@ window.FoodUI = k => {
   }
   function leftLine() {
     const r = F.left(d(), today()); if (!r) return null; const b = r.best;
-    const [bold, rest] = r.say === 'over' ? ['Target reached.', ''] : r.say === 'on' ? ['On target.', ''] : r.protein ? [fig(r.kcal) + ' kcal left, ' + fig(r.p) + ' g protein to go.', b ? b.name + ' adds ' + fig(b.p) + ' g for ' + fig(b.kcal) + ' kcal.' : ''] : [fig(r.kcal) + ' kcal left.', b ? b.name + ' would cover it.' : ''];
+    const nm = b ? b.name.length > 34 ? b.name.slice(0, 32).trimEnd() + '…' : b.name : ''; const [bold, rest] = r.say === 'over' ? ['Target reached.', ''] : r.say === 'on' ? ['On target.', ''] : r.protein ? [fig(r.kcal) + ' kcal left, ' + fig(r.p) + ' g protein to go.', b ? nm + ' adds ' + fig(b.p) + ' g for ' + fig(b.kcal) + ' kcal.' : ''] : [fig(r.kcal) + ' kcal left.', b ? nm + ' would cover it.' : ''];
     return h('p', { class: 'leftline', role: 'status' }, h('b', { text: bold }), rest ? ' ' + rest : '');
   }
   function pastLine(x) {
@@ -213,12 +214,16 @@ window.FoodUI = k => {
     enter: () => { Object.assign(v, { day: null, arrange: false, more: false }); },
     head: () => v.arrange ? { title: 'Arrange', back: '‹ Food', go: () => view({}) } : v.day ? { title: 'Food', back: '‹ Back to today’s food', go: () => view({}, true), date: long(v.day) } : { title: 'Food', back: '‹ Today', go: null },
     tile: () => { const x = S.loaded ? F.info(d(), today()) : null; return tile('Food', '', [!x ? 'Can’t be read right now' : x.entries.length ? show(x, 'kcal') + ' kcal, ' + show(x, 'p') + ' g protein' : d().foods.size ? 'Nothing logged yet today' : 'Set up your foods'], () => { v.day = null; v.arrange = false; k.open('food'); }); },
+    // Targets that came with the week's plan. Already saved, or not readable: nothing to ask.
+    offer: (raw, gone) => {
+      let r; try { r = F.readList(raw, d()); } catch (e) { r = null; } if (!r || !r.target || r.sameTarget) { setTimeout(gone); return null; }
+      const t = r.target; return h('div', { class: 'card panel ask' }, h('h3', { text: 'New food targets from your coach' }), h('p', { class: 'small muted', text: GOAL[t.goal] + ', ' + fig(t.kcal) + ' kcal, ' + fig(t.p) + ' g protein, from ' + month(t.from) + (t.note ? '. ' + t.note : '') }), h('div', { class: 'two' }, btn('Look at them', 'go', () => goalSheet(t, gone)), btn('Not now', '', () => { gone(); toast('Left as they were. Load the plan again to see them'); })));
+    },
     // Yesterday only, and only while nothing at all is known about it.
     ask: () => {
       if (!S.loaded) return null; const x = d(), y = M.addDays(today(), -1); if (!x.first || y < x.first || F.info(x, y).state !== 'blank') return null;
       return h('div', { class: 'card panel ask' }, h('h3', { text: 'No food logged yesterday.' }), h('div', { class: 'three' }, btn('Fill it in', '', () => { k.open('food'); view({ day: y }); }), btn('Ate about half', '', () => mark(y, 'half', 'Yesterday: about half')), btn('I didn’t log', '', () => mark(y, 'none', 'Yesterday: not logged'))));
     },
-    banner: exportNow => S.unsaved ? h('div', { class: 'banner', role: 'alert' }, h('h2', { text: entries(S.unsaved) + (S.unsaved === 1 ? ' isn’t' : ' aren’t') + ' saved' }), h('p', { class: 'small', text: 'Keep the app open. Try again, or export your food now so nothing is lost. Don’t log it twice.' }), h('div', { class: 'two' }, btn('Try again', '', async () => { await S.retry(); toast(S.unsaved ? 'Still not saving' : 'All saved', null, null, true); }), btn('Export food', '', exportNow))) : null,
     settings: () => h('div', { class: 'card' }, h('h2', { text: 'Food' }), h('p', { class: 'small muted', text: S.loaded ? entries(S.count) + ' on this phone.' : 'Can’t be read right now.' }), S.loaded ? [btn('Goal and targets', '', () => goalSheet()), btn('Arrange', '', () => { ui.tab = 'log'; view({ arrange: true }); }), btn('Load a list', '', loadSheet)] : null)
   };
 };

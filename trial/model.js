@@ -157,11 +157,20 @@
   function whoMonth(day) { const m = day.slice(0, 7); return day >= firstSunday(m) ? m : addDays(m + '-01', -1).slice(0, 7); }
   const whoScore = e => e && !e.skipped && Array.isArray(e.a) && e.a.length === 5 && e.a.every(x => Number.isInteger(x) && x >= 0 && x <= 5) ? e.a.reduce((s, x) => s + x, 0) * 4 : null;
 
+  // ---------- bodyweight ----------
+  // Every morning of this week with a weigh-in, and the week's weight: what was typed in the weekly check-in, or else the average of those mornings.
+  function weighIns(d, week) { const out = []; for (let i = 0; i < 7; i++) { const day = addDays(week, i), m = d.mornings[day]; if (m && typeof m.bw_kg === 'number' && isFinite(m.bw_kg)) out.push(m.bw_kg); } return out; }
+  function weekWeight(d, week) {
+    const w = d.weeks[week]; if (w && typeof w.bw_kg === 'number') return w.bw_kg;
+    const all = weighIns(d, week); return all.length ? Math.floor(all.reduce((a, x) => a + x, 0) / all.length * 10 + 0.5) / 10 : null;
+  }
+
   // ---------- the copy for the training tracker ----------
   // Only the morning check and the weekly check-in, in the tracker's own field names. Nothing else may ever go in here: it ends up in the training export.
   // A day that was never answered is left out. A day whose check was deleted stays in with every answer empty, because the tracker
   // keeps its old values for a day that isn't there, and an answer taken back has to be taken back there too.
-  // The wake-ups (morning.wakeups) stay out: a day with only that answer is left out, as if it was never answered.
+  // The wake-ups (morning.wakeups) and the morning's weight (morning.bw_kg) stay out: a day with only those is left out, as if it was never answered.
+  // The weight arrives as one number a week, with the weekly check-in.
   const DAILY = ['sleep_h', 'sleep_q', 'rested', 'sore', 'stress', 'mot', 'act_min', 'z2_min', 'note'], WEEKLY = ['bw_kg', 'arm_l_cm', 'chest_cm', 'waist_cm', 'thigh_l_cm', 'note'];
   // gone: the days and weeks that were erased here. They stay in with every answer empty too, until they are answered again.
   function handoff(d, today, gone) {
@@ -171,7 +180,7 @@
     for (const k of (gone && gone.weeks) || []) if (isDay(k) && addDays(k, 6) >= from) weeks[k] = row(null, WEEKLY);
     for (const e of d.all) {
       if (e.type === 'morning' && d.shared.has(e.id) && isDay(e.day) && e.day >= from) days[e.day] = row(d.mornings[e.day], DAILY);
-      if (e.type === 'weekly' && isDay(e.week) && addDays(e.week, 6) >= from) weeks[e.week] = row(d.weeks[e.week], WEEKLY);
+      if (e.type === 'weekly' && isDay(e.week) && addDays(e.week, 6) >= from) weeks[e.week] = row(d.weeks[e.week] && Object.assign({}, d.weeks[e.week], { bw_kg: weekWeight(d, e.week) }), WEEKLY);
     }
     return { days, weeks };
   }
@@ -184,7 +193,7 @@
     return { days: days.size, from: !first ? today : first > start ? first : null };
   }
 
-  const M = { STAGES, doseDays, monday, firstSunday, whoMonth, whoScore, handoff, DAILY, WEEKLY, rank, iso, t, dayOf, addDays, effective, products, productAt, derive, gradeOnDay, last24 };
+  const M = { STAGES, doseDays, weighIns, weekWeight, monday, firstSunday, whoMonth, whoScore, handoff, DAILY, WEEKLY, rank, iso, t, dayOf, addDays, effective, products, productAt, derive, gradeOnDay, last24 };
   root.HLModel = M;
   if (typeof module !== 'undefined') module.exports = M;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

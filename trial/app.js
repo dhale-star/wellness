@@ -7,6 +7,7 @@
   const ANCHOR = { 0: 'Nothing', 3: 'Noticeable', 5: 'Distracting', 7: 'Hard to ignore', 10: 'the worst I’ve had' };
   const ING = [['acetaminophen', 'Acetaminophen'], ['ibuprofen', 'Ibuprofen'], ['naproxen', 'Naproxen'], ['asa', 'ASA (Aspirin)'], ['methocarbamol', 'Methocarbamol'], ['codeine', 'Codeine'], ['caffeine', 'Caffeine']];
   const ingName = k => (ING.find(x => x[0] === k) || [k, k])[1];
+  const FOLDER = 'Food test';                            // the one iCloud folder that the phone saves everything in
   const ui = { tab: 'log', days: 14, deleted: false, sheet: null, toastTimer: 0 };
   let d = M.derive([]), ready = false;
 
@@ -108,6 +109,9 @@
   function closeOld(back) { if (ui.sheet && ui.over && ui.over() && (back || now() - ui.touched > 6e5)) { closeSheet(); toast('A new day has started, so the earlier check was closed. Anything not saved is listed on the Today screen'); } }
   // Folding or unfolding the phone lays the page out again: keep the field being typed in in view.
   let wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide) return; wide = innerWidth; const f = document.activeElement; if (f && /^(INPUT|TEXTAREA)$/.test(f.tagName)) f.scrollIntoView({ block: 'center' }); });
+  // A short pop-up stands at the bottom, where the keyboard comes up: lift it, so its button stays in reach.
+  const vv = window.visualViewport, lift = () => document.documentElement.style.setProperty('--keys', (vv.scale > 1.01 ? 0 : Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))) + 'px');
+  if (vv) { vv.addEventListener('resize', lift); vv.addEventListener('scroll', lift); }
   const dayOver = day => { const open = today(); return () => open === day && today() !== day; };
   function once(fn) { let busy = false; return async (...a) => { if (busy) return; busy = true; try { await fn(...a); } finally { busy = false; } }; }
   // A half-filled follow-up or bedtime check is kept on the phone, so closing the app loses nothing.
@@ -364,7 +368,7 @@
   const SCORES = [1, 2, 3, 4, 5].map(n => [n, String(n)]);
   const scoreRow = (st, f, touch) => opts(SCORES, () => st[f], k => { st[f] = st[f] === k ? null : k; touch(); }, 'row figs five'); // a second tap takes the answer back
   const niceDay = day => new Date(day + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' });
-  const RATED = ['sleep_q', 'wakeups', 'rested', 'sore', 'stress', 'mot'], MNUM = ['act_min', 'sleep_h', 'z2_min'], WNUM = ['bw_kg', 'arm_l_cm', 'chest_cm', 'waist_cm', 'thigh_l_cm'];
+  const RATED = ['sleep_q', 'wakeups', 'rested', 'sore', 'stress', 'mot'], MNUM = ['bw_kg', 'act_min', 'sleep_h', 'z2_min'], WNUM = ['bw_kg', 'arm_l_cm', 'chest_cm', 'waist_cm', 'thigh_l_cm'];
   // Times woken up: 0 to 5, where 0 means slept through and 5 means 5 or more. Only null (or no field, in older checks) means not answered.
   const WAKES = [0, 1, 2, 3, 4, 5].map(n => [n, n === 5 ? '5+' : String(n), n === 0 ? 'Slept through' : null]);
   const wokeText = n => n == null ? 'wake-ups not answered' : n === 0 ? 'slept through' : n === 1 ? 'woken up once' : 'woken up ' + (n === 5 ? '5+' : n) + ' times';
@@ -392,7 +396,7 @@
       const out = Object.assign({}, o.base); for (const f of o.scores) out[f] = st[f] == null ? null : st[f];
       const bad = readNums(st, o.type, o.nums, out); if (bad) { err.textContent = bad; return; }
       out.note = (st.note || '').trim() || null;
-      if (!o.old && o.fields.every(f => out[f] === null)) { err.textContent = 'Nothing is filled in yet.'; return; }
+      if (!o.old && !o.filled && o.fields.every(f => out[f] === null)) { err.textContent = 'Nothing is filled in yet.'; return; }
       await save(o.old ? fix(o.old.id, out) : Store.make(o.type, Object.assign({ late: o.late }, out)), 'Saved'); dropDraft(o.key); closeSheet();
     });
     const body = o.body(st, touch, marks); line = strip(() => marks.map(([el, ok]) => [el, ok()]), o.count);
@@ -400,14 +404,15 @@
   }
   function morningSheet(day) {
     d = M.derive(Store.events);
-    formFor({ type: 'morning', noun: 'check', key: 'morning:' + day, old: d.mornings[day], base: { day }, late: day !== today(), over: dayOver(day), title: 'Morning check, ' + niceDay(day), fields: ['wakeups'].concat(M.DAILY), scores: RATED, nums: MNUM, count: 'questions answered',
+    formFor({ type: 'morning', noun: 'check', key: 'morning:' + day, old: d.mornings[day], base: { day }, late: day !== today(), over: dayOver(day), title: 'Morning check, ' + niceDay(day), fields: ['wakeups', 'bw_kg'].concat(M.DAILY), scores: RATED, nums: MNUM, count: 'questions answered',
       body: (st, touch, marks) => [h('div', { class: 'col' }, h('p', { class: 'small muted', text: WellQ.by['morning.sleep_q'].heading }), RATED.map(f => { const el = f === 'wakeups' ? group(Q('morning.' + f), wakeRow(st, touch, !!d.mornings[day])) : withClass(group(Q('morning.' + f), scoreRow(st, f, touch)), 'beside'); marks.push([el, () => st[f] != null]); return el; })),
-        h('div', { class: 'col later' }, h('p', { class: 'small muted', text: 'These four can wait. Come back any time today.' }), MNUM.map(f => numBox(st, 'morning', f, touch)), textBox(st, 'morning', touch))] });
+        h('div', { class: 'col later' }, h('p', { class: 'small muted', text: 'These can wait. Come back any time today.' }), MNUM.map(f => numBox(st, 'morning', f, touch)), textBox(st, 'morning', touch))] });
   }
   function weeklySheet(week) {
-    d = M.derive(Store.events); const old = d.weeks[week], sunday = M.addDays(week, 6);
-    formFor({ type: 'weekly', noun: 'check-in', key: 'weekly:' + week, old, base: { week, day: old ? old.day : today() < sunday ? today() : sunday }, late: today() > sunday, over: (open => () => open && M.monday(today()) !== week)(M.monday(today()) === week), title: 'Weekly check-in, week of ' + new Date(week + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }), fields: M.WEEKLY, scores: [], nums: WNUM, count: 'measurements filled in',
-      body: (st, touch, marks) => [h('div', { class: 'col' }, h('p', { class: 'small muted', text: WellQ.by['weekly.bw_kg'].heading }), WNUM.map(f => { const el = numBox(st, 'weekly', f, touch); marks.push([el, () => st[f] != null && String(st[f]).trim() !== '']); return el; })),
+    d = M.derive(Store.events); const old = d.weeks[week], sunday = M.addDays(week, 6), n = M.weighIns(d, week).length, mean = n && !(old && old.bw_kg != null) ? M.weekWeight(d, week) : null;
+    formFor({ type: 'weekly', noun: 'check-in', key: 'weekly:' + week, old, base: { week, day: old ? old.day : today() < sunday ? today() : sunday }, late: today() > sunday, over: (open => () => open && M.monday(today()) !== week)(M.monday(today()) === week), title: 'Weekly check-in, week of ' + new Date(week + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }), fields: M.WEEKLY, scores: [], nums: WNUM, filled: mean != null, count: 'measurements filled in',
+      body: (st, touch, marks) => [h('div', { class: 'col' }, h('p', { class: 'small muted', text: WellQ.by['weekly.bw_kg'].heading }), WNUM.map(f => { if (f === 'bw_kg' && mean != null) st.bw_kg = null;      // what is shown is what counts, not a number typed before the mornings had one
+        if (f === 'bw_kg' && mean != null) { const t = h('p', null, 'Bodyweight: ', h('b', { class: 'fig', text: mean.toFixed(1) + ' kg' }), h('span', { class: 'small muted', text: n === 1 ? ', from one morning this week' : ', the average of ' + n + ' mornings this week' })); marks.push([t, () => true]); return t; } const el = numBox(st, 'weekly', f, touch); marks.push([el, () => st[f] != null && String(st[f]).trim() !== '']); return el; })),
         h('div', { class: 'col' }, textBox(st, 'weekly', touch), h('details', { class: 'how' }, h('summary', { text: 'How to measure' }), HOW.map(x => { const i = x.indexOf(': '); return h('p', { class: 'small' }, i > 0 && i < 8 ? h('b', { text: x.slice(0, i + 1) }) : null, i > 0 && i < 8 ? x.slice(i + 1) : x); })))] });
   }
   const monthName = m => new Date(m + '-15T12:00:00').toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
@@ -482,7 +487,7 @@
       if (k > end) return { lines: ['Week ' + x.week + ' is over (' + span7 + ')', 'Load the new plan in Training'] };
       const s = x.days && typeof x.days === 'object' ? x.days[k] : null, day = s && typeof s === 'object' && typeof s.title === 'string' ? s : null;
       const state = !day ? '' : day.running === true ? 'running now' : ['Done', 'Partial', 'Skipped'].includes(day.status) ? day.status.toLowerCase() : day.logged === true ? 'started' : '';
-      return { done: !!day && day.status === 'Done' && day.running !== true, unsaved: !!day && day.logged === true && day.saved === false,
+      return { done: !!day && day.status === 'Done' && day.running !== true, unsaved: Object.keys(x.days || {}).filter(q => isDay(q) && q <= k && x.days[q] && x.days[q].logged === true && x.days[q].saved === false).sort(),
         lines: ['Week ' + x.week + ', ' + span7, day ? 'Today: ' + day.title.slice(0, 80) + (state && state !== 'done' ? ', ' + state : '') : x.days && typeof x.days === 'object' ? 'No session today' : '', made] };
     } catch (e) { return null; }
   }
@@ -523,10 +528,17 @@
       tile('Medicine', warn ? 'live' : '', [last && now() - M.t(last.at) < DAY ? 'Last: ' + doseText(last) + ', ' + when(M.t(last.at)) : 'None in the past 24 hours', warn ? 'There’s a note to read' : ''], () => open('medicine'), true));
   }
   function backupLine(note) {
-    const due = (S, at) => S.count > 20 && (!at || now() - at > 8 * DAY), eaten = FoodStore.loaded && FoodStore.count > 0, wl = Store.meta.lastExport, fl = FoodStore.meta.lastExport;
-    const last = eaten ? (wl && fl ? Math.min(wl, fl) : null) : wl, old = due(Store, wl) || (eaten && due(FoodStore, fl)), work = note && note.unsaved, which = eaten ? '' : 'Wellness ';
-    const never = !eaten || (!wl && !fl) ? (eaten ? 'N' : 'Wellness: n') + 'othing exported yet' : (wl ? 'Food' : 'Wellness') + ' isn’t exported yet';
-    return h('div', { class: old || work ? 'backup note' : 'backup', 'data-old': old ? '1' : null }, h('p', { class: 'small', text: (last ? 'Last ' + which + 'export: ' + when(last) + (old ? ', ' + span(now() - last) + ' ago' : '') : never) + (old ? '. Export it so your PC has a copy' : '') + (work ? '. Today’s workout isn’t saved' : '') }), link(eaten ? 'Export' : 'Export Wellness', () => exportSheet()));
+    const dayOf_ = x => x === today() ? 'today' : new Date(x + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'long' });
+    const due = (S, at) => S.count > 20 && (!at || now() - at > 8 * DAY), eaten = FoodStore.loaded && FoodStore.count > 0, wl = Store.meta.lastExport, fl = FoodStore.meta.lastExport, all = several();
+    const last = eaten ? (wl && fl ? Math.min(wl, fl) : null) : wl, old = due(Store, wl) || (eaten && due(FoodStore, fl)), work = note && note.unsaved || [], never = eaten && (wl || fl) ? (wl ? 'Food' : 'Wellness') + ' isn’t saved yet' : all ? 'Nothing saved yet' : 'Wellness: nothing exported yet';
+    return h('div', { class: old || work.length ? 'backup note' : 'backup', 'data-old': old ? '1' : null }, h('p', { class: 'small', text: (last ? (all ? 'Last save: ' : 'Last Wellness export: ') + when(last) + (old ? ', ' + span(now() - last) + ' ago' : '') : never) + (old ? '. ' + (all ? 'Save' : 'Export') + ' it so your PC has a copy' : '') + (work.length > 1 ? '. The workouts of ' + work.map(dayOf_).join(' and ') + ' aren’t saved' : work.length ? '. ' + (work[0] === today() ? 'Today' : dayOf_(work[0])) + '’s workout isn’t saved' : '') }), link(all ? 'Save all' : 'Export Wellness', () => exportSheet()));
+  }
+  // New food targets that came with the plan file (the tracker puts them here). They only count once they are looked at and saved.
+  const SENT = 'food_in_v1';
+  function offered() {
+    let raw = null; try { raw = localStorage.getItem(SENT); } catch (e) { /* storage is off */ } if (!raw || !one || !FoodStore.loaded) return null;
+    const gone = () => { try { localStorage.removeItem(SENT); } catch (e) { /* asked again next time */ } render(); };
+    return food.offer(raw, gone);
   }
   function home() {
     if (ui.page === 'food') return food.page();
@@ -534,7 +546,7 @@
     if (ui.page === 'medicine') { const [first, ...rest] = homeMeds(); return h('div', { class: 'cols' }, h('div', { class: 'col' }, first), h('div', { class: 'col' }, rest)); }
     const note = one ? trainingNote() : null, x = homeChecks(note);
     const line = backupLine(note), late = line.dataset.old === '1'; // an overdue export goes to the top, where it can't be missed
-    return h('div', { class: 'cols' }, h('div', { class: 'col' }, late ? line : null, food.ask(), x.main, x.left), h('div', { class: 'col' }, homeTiles(), x.extra, late ? null : line));
+    return h('div', { class: 'cols' }, h('div', { class: 'col' }, late ? line : null, offered(), food.ask(), x.main, x.left), h('div', { class: 'col' }, homeTiles(), x.extra, late ? null : line));
   }
 
   // ---------- food ----------
@@ -548,7 +560,7 @@
     for (const x of d.doses) put(M.dayOf(x.at), M.t(x.at), h('button', { type: 'button', class: 'rowbtn', onclick: () => doseSheet(x.pid, x) }, doseText(x), h('span', { class: 'small muted', text: clock(M.t(x.at)) + ' · ' + label(REASON, x.reason) + (d.relief[x.id] ? ' · relief: ' + label(RELIEF, d.relief[x.id]).toLowerCase() : '') })));
     for (const c of Object.values(d.checks)) put(c.day, Infinity, h('button', { type: 'button', class: 'rowbtn', onclick: () => checkSheet(c.day) }, 'Bedtime check' + (c.late ? ' (late)' : ''), h('span', { class: 'small muted', text: 'Headache ' + c.grade + ' · tightness ' + c.tight + (c.side ? ' ' + c.side : '') + (c.work ? ' · work ' + c.work + ' h' : ' · not working') + ' · evening ' + c.game + ' h' + (c.mood ? ' · mood ' + c.mood : '') + (c.note ? ' · ' + c.note : '') })));
     const short = (e, list) => list.filter(([f]) => e[f] != null).map(([f, t]) => t + ' ' + e[f]).join(' · ');
-    for (const m of Object.values(d.mornings)) put(m.day, -Infinity, h('button', { type: 'button', class: 'rowbtn', onclick: () => morningSheet(m.day) }, 'Morning check' + (m.late ? ' (late)' : ''), h('span', { class: 'small muted', text: [short(m, [['sleep_q', 'sleep']]), wokeText(m.wakeups), short(m, [['rested', 'rested'], ['sore', 'soreness'], ['stress', 'stress'], ['mot', 'motivation'], ['act_min', 'walk'], ['sleep_h', 'hours slept'], ['z2_min', 'Zone 2'], ['note', '']])].filter(Boolean).join(' · ') })));
+    for (const m of Object.values(d.mornings)) put(m.day, -Infinity, h('button', { type: 'button', class: 'rowbtn', onclick: () => morningSheet(m.day) }, 'Morning check' + (m.late ? ' (late)' : ''), h('span', { class: 'small muted', text: [short(m, [['sleep_q', 'sleep']]), wokeText(m.wakeups), short(m, [['rested', 'rested'], ['sore', 'soreness'], ['stress', 'stress'], ['mot', 'motivation'], ['bw_kg', 'weight'], ['act_min', 'walk'], ['sleep_h', 'hours slept'], ['z2_min', 'Zone 2'], ['note', '']])].filter(Boolean).join(' · ') })));
     for (const w of Object.values(d.weeks)) put(w.day, 1e15, h('button', { type: 'button', class: 'rowbtn', onclick: () => weeklySheet(w.week) }, 'Weekly check-in' + (w.late ? ' (late)' : ''), h('span', { class: 'small muted', text: short(w, [['bw_kg', 'kg'], ['arm_l_cm', 'arm'], ['chest_cm', 'chest'], ['waist_cm', 'waist'], ['thigh_l_cm', 'thigh'], ['note', '']]) || 'Nothing filled in' })));
     for (const w of Object.values(d.who5)) { const n = M.whoScore(w); put(w.day, 2e15, h('button', { type: 'button', class: 'rowbtn', onclick: () => whoSheet(w.month) }, 'WHO-5, ' + monthName(w.month), h('span', { class: 'small muted', text: w.skipped ? 'Skipped' : n === null ? 'No score, an answer is missing' : 'Score ' + n + ' of 100' }))); }
     for (const m of d.markers) put(m.day, -1, h('button', { type: 'button', class: 'rowbtn', onclick: () => markerSheet(m) }, 'Change: ' + m.text, h('span', { class: 'small muted', text: m.kind === 'treatment' ? 'Treatment' : 'Setup or habit' })));
@@ -607,31 +619,39 @@
       group(Q('marker.kind'), opts(KIND, () => st.kind, k => { st.kind = k; }, 'row')), h('label', { class: 'field' }, 'First day', h('input', { type: 'date', value: st.day, max: today(), oninput: e => { st.day = e.target.value; } })), err],
     [btn('Save', 'go', once(async () => { if (!st.text.trim() || !st.kind || !st.day) { err.textContent = 'Fill in all three.'; return; } if (st.day > today()) { err.textContent = 'That day is in the future.'; return; } const f = { text: st.text.trim(), kind: st.kind, day: st.day }; await save(m ? fix(m.id, f) : Store.make('marker', f), 'Saved'); closeSheet(); })), m ? btn('Delete', 'warn', () => remove(m.id, 'Deleted')) : null]);
   }
-  // Both files go out together. Each keeps its own last-export time, set only when that file was handed over.
-  const PARTS = { wellness: [() => Store, n => n + (n === 1 ? ' Wellness entry' : ' Wellness entries'), 'Wellness'], food: [() => FoodStore, n => food.entries(n), 'food'] };
-  async function exportSheet() {
-    const only = 'food';
-    const parts = [], lost = [];
-    for (const [k, [S, words, name]] of Object.entries(PARTS)) {
-      if (only && only !== k) continue; const s = S(); if (k === 'food' && s.loaded && !s.count) continue;
-      try { if (!s.loaded) throw new Error('it can’t be read right now'); const f = await s.exportFile(); parts.push({ s, name, words: words(s.count), file: new File([f.text], f.name, { type: 'text/plain' }) }); } catch (e) { lost.push((k === 'food' ? 'Food' : name) + ' isn’t in this export: ' + e.message); }
+  // One Save for everything there is: this week's training (made by the tracker itself, see give in room.js), Wellness and food. Each one notes that it
+  // was saved only when its own file was handed over.
+  const training = () => true, several = () => training() || (FoodStore.loaded && FoodStore.count > 0);
+  async function exportSheet(onlyFood) {
+    const msg = h('p', { class: 'small muted', role: 'status', text: 'Getting it ready…' }), foot = h('div', { class: 'stack' }), list = h('div', { class: 'col' }), all = !onlyFood && several();
+    const weeks = [], end = wait => weeks.forEach(w => setTimeout(w.close, wait)); let open_ = true; const wrap = sheet(all ? 'Save everything' : 'Export', [h('div', { class: 'col' }, msg, list)], [foot], { closeText: 'Done', onclose: () => { open_ = false; end(2500); } });
+    const parts = [], lost = [], file = (name, text) => new File([text], name, { type: 'text/plain' }), note = S => () => S.setMeta('lastExport', now());
+    if (!onlyFood && training()) {
+      if (!writeCopy()) lost.push('The phone is full, so Training’s file may hold older readiness answers.');
+      // Normally one week. When Training is open on another week, this week comes along.
+      for (let w = null, n = 0; n < 2; n++) try {
+        const x = await window.Room.give(w); weeks.push(x); if (x.any) parts.push({ name: 'Training' + (n ? ', week ' + x.week : ''), words: 'A dummy for the Training file', file: file(x.name, x.text), saved: x.saved }); w = x.also; if (!w) break;
+      } catch (e) { lost.push('Training isn’t in it: ' + e.message + '. Open Training and press Save to Files there.'); break; }
     }
-    if (!parts.length) { toast('Couldn’t make the export: ' + (lost[0] || 'nothing to export')); return; }
-    const msg = h('p', { class: 'small muted', role: 'status', text: parts.map(x => x.words).join(' and ') + ', everything so far. Save ' + (parts.length > 1 ? 'both files' : 'it') + ' anywhere except the Headache Log folder.' }), foot = h('div', { class: 'stack' });
-    const can = list => !!(navigator.canShare && navigator.canShare({ files: list.map(x => x.file) })), mark = list => list.forEach(x => x.s.setMeta('lastExport', now()));
-    const download = list => { for (const x of list) { const u = URL.createObjectURL(x.file), a = h('a', { href: u, download: x.file.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4); } mark(list); msg.textContent = 'Downloaded as ' + list.map(x => x.file.name).join(' and ') + '. Keep it out of the Headache Log folder.'; };
-    const other = btn('Download instead', '', () => download(parts));
-    const share = (list, failed) => once(async () => {
-      if (!can(list)) { download(list); return; }
-      try { await navigator.share({ files: list.map(x => x.file) }); mark(list); msg.textContent = 'Handed over. If you didn’t finish Save to Files, press Export again. Your PC’s “last import” is the real proof.'; }
-      catch (e) { const stop = e && e.name === 'AbortError'; msg.textContent = stop ? 'Cancelled. Nothing was saved.' : 'Sharing failed. Try “Download instead”.'; if (!stop) failed(); }
+    for (const [S, name] of onlyFood ? [[FoodStore, 'Food']] : [[Store, 'Wellness'], [FoodStore, 'Food']]) {
+      if (S === FoodStore && S.loaded && !S.count) continue;
+      try { if (!S.loaded) throw new Error('it can’t be read right now'); const f = await S.exportFile(); parts.push({ name, words: S === FoodStore ? food.entries(S.count) : S.count + (S.count === 1 ? ' Wellness entry' : ' Wellness entries'), file: file(f.name, f.text), saved: note(S) }); } catch (e) { lost.push(name + ' isn’t in it: ' + e.message + '.'); }
+    }
+    if (!open_ || ui.sheet !== wrap) { end(0); return; }
+    list.replaceChildren(...(parts.length > 1 ? parts.map(x => h('p', { class: 'small' }, h('span', { class: 'tick', 'aria-hidden': 'true', text: '•' }), x.words)) : []), ...lost.map(x => h('p', { class: 'note', text: x })));
+    if (!parts.length) { msg.textContent = 'There is nothing to save.'; return; }
+    const many = parts.length > 1, where = ' to the ' + FOLDER + ' folder in iCloud Drive.', can = l => !!(navigator.canShare && navigator.canShare({ files: l.map(x => x.file) }));
+    msg.textContent = many ? 'Save these ' + parts.length + ' files together' + where : parts[0].words + ', everything so far. Save it' + where;
+    const mark = async l => { for (const x of l) { await x.saved(); x.done = true; } render(); if (foot.querySelector('[data-one]')) apart(); };
+    const download = x => { const u = URL.createObjectURL(x.file), a = h('a', { href: u, download: x.file.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4); msg.textContent = 'Downloaded as ' + x.file.name + '. Move it' + where; mark([x]); };
+    const share = (l, failed) => once(async () => {
+      try { await navigator.share({ files: l.map(x => x.file) }); msg.textContent = 'Handed over. Now look in the Files app: are all the files there?'; mark(l); }
+      catch (e) { const stop = e && e.name === 'AbortError'; if (e && e.name === 'InvalidStateError') return; msg.textContent = stop ? 'Cancelled. Nothing was saved.' : 'Sharing failed. Try “Download”.'; if (!stop) failed(); }
     });
-    // One at a time, for a phone that won't take two files in one go.
-    const apart = () => { foot.replaceChildren(...parts.map(x => btn('Export ' + x.name, 'go', share([x], () => { other.hidden = false; }))), other); };
-    const split = () => { if (parts.length > 1) { msg.textContent = 'The phone didn’t take both files together. Export them one after the other.'; apart(); } else other.hidden = false; };
-    const single = parts.every(x => can([x])); other.hidden = can(parts) || single;
-    if (!can(parts) && single) apart(); else foot.append(btn('Export', 'go', share(parts, split)), other);
-    sheet('Export', [h('div', { class: 'col' }, msg, lost.map(x => h('p', { class: 'note', text: x })))], [foot], { closeText: 'Done' });
+    // One at a time, for a phone that won't take several files in one go, and for downloads: a tap for each, ticked when it is done.
+    let plain = false; const one_ = (x, t) => { const b = btn((x.done ? '✓ ' : '') + t + (many ? ' ' + x.name : ''), x.done ? '' : 'go', plain || !can([x]) ? () => download(x) : share([x], () => { plain = true; apart(); })); b.dataset.one = '1'; return b; };
+    const apart = () => foot.replaceChildren(...parts.map(x => one_(x, plain || !can([x]) ? 'Download' : many ? 'Save' : 'Export')));
+    if (many && can(parts)) foot.append(btn('Save all', 'go', share(parts, () => { msg.textContent = 'The phone didn’t take the files together. Save them one after the other' + where; apart(); }))); else apart();
   }
   function restoreSheet() {
     const box = h('div', { class: 'col' }), foot = h('div', { class: 'stack' });
@@ -640,12 +660,12 @@
       try {
         const text = await file.text(), mine = FoodStore.isMine(text), S = mine ? FoodStore : Store; if (mine && !S.loaded) throw new Error('Your food can’t be read right now. Try again in a moment.');
         const r = await S.readExport(text), ms = r.list.map(e => e.ms);
-        box.replaceChildren(h('p', { text: (mine ? food.entries(r.list.length) : r.list.length + ' entries') + (ms.length ? ', logged ' + dayName(M.dayOf(M.iso(Math.min(...ms)))) + ' to ' + dayName(M.dayOf(M.iso(Math.max(...ms)))) : '') + '.' }), h('p', { text: r.empty ? 'This phone will carry on from there.' : r.fresh.length ? r.fresh.length + ' aren’t on this phone yet.' : 'All of them are already on this phone.' }),
+        box.replaceChildren(h('p', { text: (mine ? food.entries(r.list.length) : r.list.length + ' entries') + (ms.length ? ', logged ' + dayName(M.dayOf(M.iso(Math.min(...ms)))) + ' to ' + dayName(M.dayOf(M.iso(Math.max(...ms)))) : '') + '.' }), h('p', { text: r.empty ? 'This phone will carry on from there.' + (mine && S.count ? ' There are no food days here yet, so the file’s targets and its versions of foods replace the ones on this phone.' : '') : r.fresh.length ? r.fresh.length + ' aren’t on this phone yet.' : 'All of them are already on this phone.' }),
           r.clash.length ? h('p', { class: 'note', text: r.clash.length + ' differ from what’s on this phone. The phone’s own copy is kept.' }) : '', !r.sameLog && !r.empty ? h('p', { class: 'note', text: 'This file is from a different log. Adding it will mix the two.' }) : '');
         if (r.fresh.length) foot.replaceChildren(btn(r.sameLog || r.empty ? 'Restore ' + r.fresh.length + ' entries' : 'Mix them anyway', 'go', once(async () => { let ok = false; try { ok = await S.restore(r); } catch (e) { box.replaceChildren(h('p', { class: 'need', role: 'alert', text: 'It couldn’t be stored: ' + e.message })); return; } closeSheet(); toast(ok ? 'Restored' : 'Not stored yet. See the warning at the top.', null, null, !ok); })));
       } catch (e) { box.replaceChildren(h('p', { class: 'need', role: 'alert', text: e.message })); }
     } });
-    sheet('Restore from an export', [h('p', { class: 'small muted', text: Store.events.every(e => e.type === 'product' || e.type === 'question') ? 'This phone will carry on from the file. Medicines in the file replace the same ones here.' : 'Adds anything missing. It never removes or changes what’s here.' }), inp, box], foot);
+    sheet('Restore from an export', [h('p', { class: 'small muted', text: Store.events.every(e => e.type === 'product' || e.type === 'question') ? 'This phone will carry on from the file. Medicines in the file replace the same ones here.' : 'Adds anything missing to what’s here.' }), inp, box], foot);
   }
   function setupSheet() {
     const err = h('p', { class: 'need', role: 'alert' }), area = h('textarea', { 'aria-label': 'Medicine list', placeholder: 'Paste the medicine list here', rows: '5' });
@@ -660,37 +680,31 @@
     });
     sheet('Load my medicines', [h('p', { class: 'small muted', text: 'One time only. The list stays on this phone.' }), area, h('label', { class: 'field' }, 'Or pick the file', h('input', { type: 'file', accept: '.txt,.json,text/plain,application/json', onchange: async e => { const f = e.target.files[0]; if (f) { area.value = await f.text(); err.textContent = ''; } } })), err], btn('Add them', 'go', () => load(area.value)));
   }
-  function eraseSheet() {
-    const err = h('p', { class: 'need', role: 'alert' }), inp = h('input', { type: 'text', autocapitalize: 'characters', autocomplete: 'off', 'aria-label': 'Type ERASE' }), keep = [...d.products.values()];
-    sheet('Start fresh', [h('p', { text: 'This removes all ' + Store.count + ' entries from this phone. Your medicine list and your food are kept. Export first if you might want them.' }), h('p', { class: 'small muted', text: 'Your PC will see this as a new log and ask before it changes anything.' }), h('label', { class: 'field' }, 'Type ERASE to confirm', inp), err],
-      btn('Erase Wellness entries', 'warn', once(async () => {
-        if (inp.value.trim().toUpperCase() !== 'ERASE') { err.textContent = 'Type ERASE first.'; return; }
-        try { await Store.erase(keep.map(p => Store.make('product', { pid: p.pid, name: p.now.name, ing: p.now.ing, other: p.now.other, confirmed: p.now.confirmed, hidden: p.now.hidden, from: null }))); } catch (e) { err.textContent = 'It couldn’t be erased: ' + e.message; return; }
-        ui.tab = 'log'; ui.page = null; closeSheet(); toast('Fresh start');
-      })));
-  }
-  function eraseFood() {
+  function eraseSheet(title, text, label, erase, done) {
     const err = h('p', { class: 'need', role: 'alert' }), inp = h('input', { type: 'text', autocapitalize: 'characters', autocomplete: 'off', 'aria-label': 'Type ERASE' });
-    sheet('Erase food entries', [h('p', { text: 'This removes all ' + food.entries(FoodStore.count) + ' from this phone: days, foods, meals and targets. Headaches, medicines and checks are left alone. Export first if you might want them.' }), h('p', { class: 'small muted', text: 'Your PC will see this as a new food log and ask before adding to the old one.' }), h('label', { class: 'field' }, 'Type ERASE to confirm', inp), err],
-      btn('Erase food entries', 'warn', once(async () => {
+    sheet(title, [h('p', { text: text + ' Export first if you might want them.' }), h('p', { class: 'small muted', text: 'Your PC will see this as a new log and ask before it changes anything.' }), h('label', { class: 'field' }, 'Type ERASE to confirm', inp), err],
+      btn(label, 'warn', once(async () => {
         if (inp.value.trim().toUpperCase() !== 'ERASE') { err.textContent = 'Type ERASE first.'; return; }
-        try { await FoodStore.erase(); } catch (e) { err.textContent = 'It couldn’t be erased: ' + e.message + '. Nothing was removed.'; return; }
-        closeSheet(); toast('Food erased');
+        try { await erase(); } catch (e) { err.textContent = 'It couldn’t be erased: ' + e.message + '. Nothing was removed.'; return; }
+        done(); closeSheet(); toast(title === 'Start fresh' ? 'Fresh start' : 'Food erased');
       })));
   }
+  const eraseWellness = () => { const keep = [...d.products.values()]; eraseSheet('Start fresh', 'This removes all ' + Store.count + ' entries from this phone. Your medicine list and your food are kept.', 'Erase Wellness entries',
+    () => Store.erase(keep.map(p => Store.make('product', { pid: p.pid, name: p.now.name, ing: p.now.ing, other: p.now.other, confirmed: p.now.confirmed, hidden: p.now.hidden, from: null }))), () => { ui.tab = 'log'; ui.page = null; }); };
+  const eraseFood = () => eraseSheet('Erase food entries', 'This removes all ' + food.entries(FoodStore.count) + ' from this phone: days, foods, meals and targets. Headaches, medicines and checks are left alone.', 'Erase food entries', () => FoodStore.erase(), () => {});
   function settings() {
     const last = Store.meta.lastExport;
     return h('div', { class: 'cols' }, h('div', { class: 'col' }, h('div', { class: 'card' }, h('h2', { text: 'Your data' }), h('p', { class: 'small muted', text: Store.count + ' entries on this phone. ' + (last ? 'Last export ' + when(last) + '.' : 'Not exported yet.') }), btn('Export', 'go', () => exportSheet()), btn('Restore from an export', '', restoreSheet)),
       h('div', { class: 'card' }, h('h2', { text: 'Mark a change' }), h('p', { class: 'small muted', text: 'A new treatment, chair or habit. The report compares before and after.' }), btn('Mark a change', '', () => markerSheet()))),
     h('div', { class: 'col' }, food.settings(), h('div', { class: 'card' }, h('h2', { text: 'Medicines' }), [...d.products.values()].map(p => btn(p.now.name, 'listbtn', () => productSheet(p.pid), mainIng(p.now) + (p.now.confirmed ? '' : ' · unconfirmed') + (p.now.hidden ? ' · hidden' : ''))), btn('Add a product', '', () => productSheet()), btn('Load a medicine list', '', setupSheet)),
-      h('div', { class: 'card' }, h('h2', { text: 'Start fresh' }), h('p', { class: 'small muted', text: 'For clearing practice entries.' }), btn('Erase Wellness entries', 'warn', eraseSheet), FoodStore.loaded && FoodStore.count ? btn('Erase food entries', 'warn', eraseFood) : null), h('p', { class: 'small muted', text: 'Food test, build 1. Wellness ' + Store.APP + '. A record, not medical advice.' })));
+      h('div', { class: 'card' }, h('h2', { text: 'Start fresh' }), h('p', { class: 'small muted', text: 'For clearing practice entries.' }), btn('Erase Wellness entries', 'warn', eraseWellness), FoodStore.loaded && FoodStore.count ? btn('Erase food entries', 'warn', eraseFood) : null), h('p', { class: 'small muted', text: 'Food test, build 2. Wellness ' + Store.APP + '. A record, not medical advice.' })));
   }
 
   // ---------- the copy for Training ----------
   // Training can't read this app's database, so the answers it needs are kept in one localStorage value (see handoff in model.js).
   // It is worked out again from the entries every time, never edited, so it can't drift away from them.
   const one = !!(window.Room && window.Room.one);         // inside the icon shared with Training (room.js)
-  const COPY = 'well_daily_v1'; let warned = false;
+  const COPY = 'well_daily_v1'; let warned = false, foodWarned = false;
   function writeCopy() {
     if (!Store.loaded || !one) return true;             // only the shared icon has a Training that reads it
     try {
@@ -705,7 +719,8 @@
   // ---------- frame ----------
   async function toTraining() {
     for (let i = 0; i < 20 && (Store.pending || FoodStore.pending); i++) await new Promise(r => setTimeout(r, 100));   // let a save in progress finish
-    if (Store.pending || FoodStore.pending) { toast('Not switched: an entry isn’t saved yet. Try again, or export first'); return; }
+    if (Store.pending) { toast('Not switched: an entry isn’t saved yet. Try again, or export first'); return; }
+    if (FoodStore.pending && !foodWarned) { foodWarned = true; toast('A food entry isn’t stored yet, and would be lost. Export your food first, or tap again to go anyway'); return; }
     if (!writeCopy() && !warned) { warned = true; toast('Training may show older answers: the phone won’t store the new ones. Tap again to go anyway'); return; }
     document.querySelectorAll('.toast:has(button)').forEach(x => x.remove());      // an Undo tapped while the page closes would never be stored
     if (await window.Room.training()) return true;
@@ -733,20 +748,21 @@
     h('button', { type: 'button', text: t, 'data-tab': k, 'aria-current': (going ? 'training' : ui.tab) === k ? 'page' : null, onclick: k === 'training' ? byHand : () => { ui.tab = k; go(null); } })));
   // Stays at the top with a solid background from the very edge: the iPhone blurs what it finds under its status bar.
   const header = (title, back, date) => h('header', { class: 'top' }, back || null, h('div', { class: 'head' }, h('h1', { text: title, tabindex: '-1' }), h('span', { class: 'small muted', text: date || new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }) })));
+  const unsaved = (S, words, how, go) => S.unsaved ? h('div', { class: 'banner', role: 'alert' }, h('h2', { text: words(S.unsaved) + (S.unsaved === 1 ? ' isn’t' : ' aren’t') + ' saved' }), h('p', { class: 'small', text: 'Keep the app open. Try again, or ' + how + ' so nothing is lost. Don’t log it twice.' }), h('div', { class: 'two' }, btn('Try again', '', async () => { await S.retry(); toast(S.unsaved ? 'Still not saving' : 'All saved', null, null, true); }), btn(S === Store ? 'Export now' : 'Export food', '', go))) : null;
   function render() {
     d = M.derive(Store.events);
     const fh = ui.tab === 'log' && ui.page === 'food' ? food.head() : null, lead = fh ? h('button', { type: 'button', class: 'link', text: fh.back, onclick: fh.go || (() => open(null)) }) : null;
     if (!Store.loaded) {
-      if (ready && fh) { const y = window.scrollY; root.replaceChildren(h('main', { class: 'main' }, header(fh.title, lead, fh.date), food.banner(() => exportSheet('food')), h('div', { class: 'stack' }, food.page()))); window.scrollTo(0, y); return; }
+      if (ready && fh) { const y = window.scrollY; root.replaceChildren(h('main', { class: 'main' }, header(fh.title, lead, fh.date), unsaved(FoodStore, food.entries, 'export your food now', () => exportSheet(true)), h('div', { class: 'stack' }, food.page()))); window.scrollTo(0, y); return; }
       if (ready) root.replaceChildren(h('main', { class: 'main' }, header('Wellness'), h('div', { class: 'banner', role: 'alert' }, h('h2', { text: 'Your entries can’t be read right now' }), h('p', { class: 'small', text: 'They’re most likely still there. Trying again every few seconds. If this stays, close the app fully and reopen it.' }), btn('Try again', '', () => Store.load()), FoodStore.loaded ? btn('Food ›', '', () => { ui.tab = 'log'; open('food'); }) : null, one ? btn('Training ›', '', byHand) : null)));
       return;
     }
     const y = window.scrollY, sub = ui.tab === 'log' && ui.page;
-    const bad = Store.unsaved ? h('div', { class: 'banner', role: 'alert' }, h('h2', { text: Store.unsaved + (Store.unsaved === 1 ? ' entry isn’t' : ' entries aren’t') + ' saved' }), h('p', { class: 'small', text: 'Keep the app open. Try again, or export now so nothing is lost. Don’t log it twice.' }), h('div', { class: 'two' }, btn('Try again', '', async () => { await Store.retry(); toast(Store.unsaved ? 'Still not saving' : 'All saved', null, null, true); }), btn('Export now', '', () => exportSheet()))) : null;
+    const bad = unsaved(Store, n => n + (n === 1 ? ' entry' : ' entries'), 'export now', () => exportSheet());
     const title = fh ? fh.title : sub ? { headache: 'Headache', medicine: 'Medicine' }[sub] : { log: 'Wellness', history: 'History', settings: 'Settings' }[ui.tab];
-    const browser = ui.tab === 'log' && !sub && !one ? h('p', { class: 'note', text: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'Food test, build 1. Only Food works here. Keep using your normal Wellness for checks, headaches and workouts.' : 'Food test: tap Share, then Add to Home Screen, and use the new icon. What you enter on this page stays on this page.' }) : null;
+    const browser = ui.tab === 'log' && !sub && !one ? h('p', { class: 'note', text: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'Food test, build 2. Only Food works here. Keep using your normal Wellness for checks, headaches and workouts.' : 'Food test: tap Share, then Add to Home Screen, and use the new icon. What you enter on this page stays on this page.' }) : null;
     const welcome = false ? h('div', { class: 'card panel' }, h('h2', { text: 'Set up your medicines' }), h('p', { class: 'small muted', text: 'Coming from Headache Log or another phone? Restore that export first, before you enter anything. It brings your medicines along.' }), btn('Restore from an export', '', restoreSheet), btn('Load my medicines', 'go', setupSheet)) : null;
-    root.replaceChildren(h('main', { class: 'main' + (sub === 'headache' ? ' still' : '') }, header(title, lead || (sub ? h('button', { type: 'button', class: 'link', text: '‹ Today', onclick: () => open(null) }) : null), fh && fh.date), bad, food.banner(() => exportSheet('food')), h('div', { class: 'stack' }, browser, welcome, ui.tab === 'log' ? home() : ui.tab === 'history' ? history() : settings())),
+    root.replaceChildren(h('main', { class: 'main' + (sub === 'headache' ? ' still' : '') }, header(title, lead || (sub ? h('button', { type: 'button', class: 'link', text: '‹ Today', onclick: () => open(null) }) : null), fh && fh.date), bad, unsaved(FoodStore, food.entries, 'export your food now', () => exportSheet(true)), h('div', { class: 'stack' }, browser, welcome, ui.tab === 'log' ? home() : ui.tab === 'history' ? history() : settings())),
       bar());
     window.scrollTo(0, y);
   }
