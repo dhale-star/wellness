@@ -75,10 +75,13 @@
   const copy = (f, n) => ({ fid: f.fid, name: f.name, brand: f.brand, serving: f.serving, n, kcal: f.kcal, p: f.p, c: f.c, f: f.f });
   const mealItems = (d, mid) => d.meals.get(mid).items.filter(i => d.foods.has(i.fid)).map(i => copy(d.foods.get(i.fid).now, i.n));
   const sum = items => mapOf(k => items.reduce((a, i) => a + i.n * (i[k] || 0), 0));
-  function buttons(d) {
-    const meal = mid => ({ kind: 'meal', ref: mid, name: d.meals.get(mid).name, items: mealItems(d, mid) }), food = fid => { const f = d.foods.get(fid).now; return { kind: 'food', ref: fid, name: f.name, serving: f.serving, items: [copy(f, 1)] }; };
-    const on = k => !d.hidden.has(k); return d.mealIds.filter(on).map(meal).concat(d.foodIds.filter(on).map(food)).map(b => Object.assign(b, sum(b.items)));
+  // all: hidden ones too, marked off. The search finds those as well.
+  function buttons(d, all) {
+    const meal = mid => ({ kind: 'meal', ref: mid, name: d.meals.get(mid).name, items: mealItems(d, mid) }), food = fid => { const f = d.foods.get(fid).now; return { kind: 'food', ref: fid, name: f.name, brand: f.brand, serving: f.serving, items: [copy(f, 1)] }; };
+    const on = k => all || !d.hidden.has(k); return d.mealIds.filter(on).map(meal).concat(d.foodIds.filter(on).map(food)).map(b => Object.assign(b, sum(b.items), { off: d.hidden.has(b.ref) }));
   }
+  // A search: every word typed is somewhere in the name or the brand. Accents and capitals don't matter.
+  const plain = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f’']/g, ''), finds = (q, text) => plain(q).split(/\s+/).every(w => plain(text).includes(w));
   // What is left today and which button would cover it. Worked out from the rounded numbers, so it always agrees with what is on screen.
   function left(d, today) {
     const t = targetOf(d, today); if (!t) return null;
@@ -140,7 +143,7 @@
     r.only = !foods.length && !meals.length; return r;
   }
 
-  const F = { AMOUNTS, MACROS, NUT, GOALS, LIMIT, TARGET, whole, tenth, derive, targetOf, coming, info, tally, average, lastWeek, copy, sum, buttons, left, number, check, inside, isDay, nameTaken, readList };
+  const F = { AMOUNTS, MACROS, NUT, GOALS, LIMIT, TARGET, whole, tenth, derive, targetOf, coming, info, tally, average, lastWeek, copy, sum, buttons, finds, left, number, check, inside, isDay, nameTaken, readList };
   root.FoodModel = F;
   if (typeof module !== 'undefined') module.exports = F;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

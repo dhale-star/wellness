@@ -3,7 +3,7 @@
 window.FoodUI = k => {
   const { h, btn, link, sheet, closeSheet, toast, opts, group, once, tile, today, ui } = k, M = HLModel, F = FoodModel, S = FoodStore;
   const AM = { 0: '0', 0.5: '½', 1: '1', 1.5: '1½', 2: '2', 3: '3' }, GOAL = { gain: 'Gain', hold: 'Hold', lose: 'Lose' }, NAMES = { kcal: 'Calories', p: 'Protein', c: 'Carbs', f: 'Fat' };
-  const v = { day: null, arrange: false, more: false, shown: null, last: '', at: 0 };            // day: null is today, otherwise the past day that is open
+  const v = { day: null, arrange: false, more: false, shown: null, last: '', at: 0, find: '' };            // find: typed in the search field. day: null is today, otherwise the past day that is open
   let kept = null, rev = -1;
   const d = () => { if (rev !== S.rev) { kept = F.derive(S.events); rev = S.rev; } return kept; };
   const day = () => v.day || today(), fig = x => F.whole(x).toLocaleString('en-CA'), show = (x, key) => (x.est[key] ? '~' : '') + fig(x[key]);
@@ -12,16 +12,18 @@ window.FoodUI = k => {
   const newId = p => p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const fix = (target, set) => S.make('correction', { target, set }), drop = (target, on) => S.make('correction', { target, deleted: on !== false });
   async function save(list, msg, undo) { if (!await S.add(list)) toast('Not stored yet. See the warning at the top.', null, null, true); else if (msg) toast(msg, undo ? 'Undo' : null, undo); }
-  const view = (to, more) => { Object.assign(v, { day: null, arrange: false }, to); if (!more) v.more = false; k.go('food'); const t = document.querySelector('#app h1'); if (t) t.focus({ preventScroll: true }); };
+  const view = (to, more) => { Object.assign(v, { day: null, arrange: false, find: '' }, to); if (!more) v.more = false; k.go('food'); const t = document.querySelector('#app h1'); if (t) t.focus({ preventScroll: true }); };
   // The page may have been open since before 4 am. Then nothing is logged: it shows the new day first.
   const sameDay = () => { if (v.day || v.shown === today()) return true; k.render(); toast('It’s a new day. Tap again.'); return false; };
+
+  const bring = el => { const top = document.querySelector('.top'); window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - (top ? top.getBoundingClientRect().height : 0) - 8); };      // to the top of the screen, below the heading that stays there
 
   // ---------- logging ----------
   const entriesOf = b => F.info(d(), day()).entries.filter(e => e.kind === b.kind && e.ref === b.ref);
   async function log(b) {
     if (!sameDay()) return;
     const e = S.make('log', { day: day(), at: M.iso(Date.now()), kind: b.kind, ref: b.ref, name: b.name, items: b.items });
-    v.last = b.kind + b.ref; v.at = Date.now(); await save(e, 'Logged ' + b.name, () => save(drop(e.id)));
+    v.last = b.kind + b.ref; v.at = Date.now(); v.find = ''; await save(e, 'Logged ' + b.name, () => save(drop(e.id)));
   }
   function tap(b) {
     if (v.last === b.kind + b.ref && Date.now() - v.at < 700) return;                              // the second half of a double tap
@@ -35,10 +37,10 @@ window.FoodUI = k => {
     const look = (on, t, ghost) => h('span', { class: ghost ? 'pick-look ghost' : 'pick-look', 'aria-hidden': ghost ? 'true' : null }, h('span', { class: 'pick-name' }, on ? h('span', { class: 'tick', 'aria-hidden': 'true', text: '✓' }) : null, b.name), h('small', { text: t }));
     return h('button', { type: 'button', class: 'pick over', 'aria-pressed': String(!!e), onclick: () => tap(b) }, look(!!e, line), look(!e, e ? plain : 'Logged, ' + fig(b.kcal) + ' kcal', true));
   }
-  // What was logged with one button. Every choice is saved as it is tapped.
-  function panel(b) {
+  // What was logged with one button: the last time, or the one tapped in the list. Every choice is saved as it is tapped.
+  function panel(b, one) {
     document.querySelectorAll('.toast').forEach(x => x.remove());      // its Undo would take away what is being changed here
-    const list = entriesOf(b), e = list[list.length - 1], meal = b.kind === 'meal', start = e.items; let items = e.items.map(i => Object.assign({}, i));
+    const list = entriesOf(b), e = one || list[list.length - 1], meal = b.kind === 'meal', start = e.items; let items = e.items.map(i => Object.assign({}, i));
     const total = h('span', { class: 'small muted' }), paints = [], empty = () => items.every(i => !i.n);
     const put = next => { if (next.every((n, x) => n === items[x].n)) return; items = items.map((i, x) => Object.assign({}, i, { n: next[x] })); paint(); save(fix(e.id, { items })); };
     const paint = () => { const s = F.sum(items); total.textContent = fig(s.kcal) + ' kcal, ' + fig(s.p) + ' g protein'; paints.forEach(f => f()); };
@@ -48,13 +50,14 @@ window.FoodUI = k => {
     const rows = [meal && times.length > 1 ? row('Whole meal', '', times, () => times.find(t => items.every((i, x) => i.n === e.normal[x].n * t)), t => put(e.normal.map(i => i.n * t))) : null,
       items.map((i, x) => row(i.name, i.serving, F.AMOUNTS.slice(meal ? 0 : 1), () => items[x].n, n => put(items.map((j, y) => y === x ? n : j.n)), x))];
     const remove = async () => { closeSheet(); await save(drop(e.id), 'Removed', () => save(drop(e.id, false))); };
-    sheet(b.name, [h('div', { class: 'col' }, btn('Log another', 'go', () => { closeSheet(); log(b); }, fig(b.kcal) + ' kcal'), h('h3', { class: 'gap', text: list.length > 1 ? 'Change the last one' : 'Change what you logged' }), rows)],
+    sheet(b.name, [h('div', { class: 'col' }, btn('Log another', 'go', () => { closeSheet(); log(b); }, fig(b.kcal) + ' kcal'), h('h3', { class: 'gap', text: list.length > 1 && !one ? 'Change the last one' : 'Change what you logged' }), rows)],
       [h('div', { class: 'foot' }, v.day ? null : link(meal ? 'Change this meal' : 'Change this food', () => { leave(); meal ? mealSheet(b.ref) : foodSheet(b.ref); }), total, h('button', { type: 'button', class: 'link warn', text: 'Remove', onclick: once(remove) }))], { closeText: 'Done', onclose: () => leave() });
     const leave = () => { if (empty()) save(drop(e.id), 'Removed', () => save([fix(e.id, { items: start }), drop(e.id, false)])); };
     paint();
   }
 
   // ---------- forms ----------
+  const search = (text, type, o) => h('input', Object.assign({ type: 'search', placeholder: 'Find a food', 'aria-label': 'Find a food', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', enterkeyhint: 'done', value: text, oninput: e => type(e.target.value.trim()), onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } }, o));
   // A half-typed form is kept until it is saved or cancelled, so switching apps loses nothing.
   const draft = { get: key => { try { return JSON.parse(S.meta['draft:' + key] || 'null'); } catch (e) { return null; } }, keep: (key, st) => S.setMeta('draft:' + key, JSON.stringify(st)), drop: key => { if (S.meta['draft:' + key] !== undefined) S.setMeta('draft:' + key, undefined); } };
   const field = (label, st, key, touch, o) => h('label', { class: 'field' }, label, h('input', Object.assign({ type: 'text', autocomplete: 'off', maxlength: '60', value: st[key] || '', oninput: e => { st[key] = e.target.value; touch(); } }, o)));
@@ -79,9 +82,9 @@ window.FoodUI = k => {
   }
 
   const key = x => [x.brand, x.serving].concat(F.NUT.map(n => x[n])).join('|');
-  function foodSheet(fid) {
+  function foodSheet(fid, called) {
     const f = fid ? d().foods.get(fid) : null, name = fid ? 'food:' + fid : 'food', from = x => ({ name: x.name, brand: x.brand || '', serving: x.serving, kcal: String(x.kcal), p: String(x.p), c: String(x.c), f: String(x.f), batch: false, n: '' });
-    const st = draft.get(name) || (f ? from(f.now) : { batch: false }), err = error(), line = h('p', { class: 'small muted live2', role: 'status' }), note = h('p', { class: 'small muted' }), box = h('div', { class: 'col' }); st.past = false;
+    const st = draft.get(name) || (f ? from(f.now) : { batch: false, name: called || '' }), err = error(), line = h('p', { class: 'small muted live2', role: 'status' }), note = h('p', { class: 'small muted' }), box = h('div', { class: 'col' }); st.past = false;
     // Entries that hold exactly the numbers being changed: only those can be part of the same mistake. Just corrected "from today"? Then also the numbers before that.
     const was = f ? key(f.now) : '', prev = f && f.now.from === today() ? f.versions[f.versions.length - 2] : null, wrong = new Set([was].concat(prev && prev.brand === f.now.brand && prev.serving === f.now.serving ? key(prev) : [])), hits = f ? Object.values(d().byDay).flat().filter(e => e.items.some(i => i.fid === fid)) : [], old = hits.filter(e => e.day < today() && e.items.some(i => i.fid === fid && wrong.has(key(i)))), olds = f ? [...new Set(old.flatMap(e => e.items.filter(i => i.fid === fid && wrong.has(key(i))).map(i => fig(i.kcal))))].join(' or ') : '';
     const values = () => { const x = read(st), n = st.batch ? F.number(st.n) : 1; return { x, n, all: F.NUT.every(q => x[q] != null), one: n > 0 ? Object.fromEntries(F.NUT.map(q => [q, F.tenth(x[q] / n)])) : null }; };
@@ -121,7 +124,7 @@ window.FoodUI = k => {
       err.textContent = !nm ? 'Give it a name.' : taken ? 'You already have a meal called ' + taken.name + '.' + (taken.hidden ? ' It’s hidden. Arrange can show it again.' : '') : st.items.length < 2 ? 'Pick at least two foods.' : ''; if (err.textContent) return;
       draft.drop(name); closeSheet(); await save(S.make('meal', { mid: mid || newId('m'), name: nm, items: st.items }), 'Saved ' + nm);
     });
-    const go = btn('Save meal', 'go', done); go.append(sub); box.append(field('Name', st, 'name', touch), h('h3', { text: 'Tap the foods in it' }), picks, amounts, m ? h('p', { class: 'small muted', text: 'Counts from the next time you log it.' }) : ''); paint();
+    const go = btn('Save meal', 'go', done); go.append(sub); box.append(field('Name', st, 'name', touch), h('h3', { text: 'Tap the foods in it' }), ids.length > 8 ? search('', q => [...picks.children].forEach((b, x) => { const f = d().foods.get(ids[x]).now; b.hidden = !F.finds(q, f.name + ' ' + (f.brand || '')); })) : '', picks, amounts, m ? h('p', { class: 'small muted', text: 'Counts from the next time you log it.' }) : ''); paint();
     const el = sheet(m ? 'Change ' + m.name : 'New meal', [box], [err, m ? h('div', { class: 'two' }, btn('Hide this meal', '', once(() => { draft.drop(name); return hide(mid, true); })), go) : go], { onclose: () => draft.drop(name) }); if (!m) focus(el);
   }
 
@@ -191,29 +194,57 @@ window.FoodUI = k => {
     return h('div', { class: 'day' }, h('div', { class: 'dayhead' }, h('h2', { text: v.more ? 'Last 28 days' : 'Last 7 days' }), h('span', { class: 'small muted', text: n.of < 28 ? 'Logged ' + n.logged + ' of ' + many(n.of, 'day') : 'Logged ' + n.logged + ' of the last 28' })), avg ? h('p', { class: 'small muted avg', text: avg }) : null, list,
       M.addDays(t, -7) > x.first ? h('button', { type: 'button', class: 'link', text: v.more ? 'Show 7 days' : 'Show 28 days', onclick: () => { v.more = !v.more; k.render(); } }) : null);
   }
-  function ones(x) {
-    const list = x.entries.filter(e => e.kind === 'one'); if (!list.length) return null;
-    return h('div', { class: 'day' }, h('h2', { class: 'dayhead', text: v.day ? 'One-offs' : 'One-offs today' }), list.map(e => { const i = e.items[0], est = F.MACROS.some(m => i[m] == null); return h('div', { class: 'dayrow' }, h('button', { type: 'button', class: 'rowbtn', onclick: () => oneSheet(e) }, e.name, h('span', { class: 'small muted', text: fig(i.kcal) + ' kcal, ' + (est ? 'macros estimated' : fig(i.p) + ' g protein') })), h('button', { type: 'button', class: 'link', text: 'Remove', 'aria-label': 'Remove ' + e.name, onclick: () => save(drop(e.id), 'Removed', () => save(drop(e.id, false))) })); }));
+  // Everything logged on the open day, the newest first. A meal shows its foods.
+  function ate(x) {
+    if (!x.entries.length) return null;
+    const amount = i => i.n === 1 ? '' : AM[i.n] + ' × ', rows = x.entries.slice().reverse().map(e => {
+      const t = F.sum(e.items), est = e.items.some(i => i.n && F.MACROS.some(m => i[m] == null)), what = e.kind === 'one' ? '' : e.kind === 'food' ? amount(e.items[0]) + e.items[0].serving : e.items.filter(i => i.n).map(i => amount(i) + i.name).join(', ');
+      const again = () => { const b = F.buttons(d(), true).find(b => b.kind === e.kind && b.ref === e.ref); if (b) panel(b, e); };
+      return h('div', { class: 'dayrow' }, h('button', { type: 'button', class: 'rowbtn', onclick: () => e.kind === 'one' ? oneSheet(e) : again() }, e.name, h('span', { class: 'small muted', text: (v.day ? '' : k.clock(Date.parse(e.at)) + ', ') + fig(t.kcal) + ' kcal, ' + (est ? 'macros estimated' : fig(t.p) + ' g protein') }), what ? h('span', { class: 'small muted', text: what }) : null),
+        h('button', { type: 'button', class: 'link', text: 'Remove', 'aria-label': 'Remove ' + e.name, onclick: () => save(drop(e.id), 'Removed', () => save(drop(e.id, false))) }));
+    });
+    return h('div', { class: 'day ate' }, h('div', { class: 'dayhead' }, h('h2', { tabindex: '-1', text: v.day ? 'That day' : 'Ate today' }), h('button', { type: 'button', class: 'link jump', text: 'Back up', onclick: () => window.scrollTo(0, 0) })), rows);
   }
   const broken = () => h('div', { class: 'banner', role: 'alert' }, h('h2', { text: 'Your food can’t be read right now' }), h('p', { class: 'small', text: 'It’s most likely still there. Trying again every few seconds. Everything else in Wellness works as usual.' }), btn('Try again', '', () => S.load()));
   function page() {
     if (!S.loaded) return broken();
     v.shown = today(); if (v.day && (v.day >= today() || v.day < M.addDays(today(), -28))) v.day = null;
     if (v.arrange) return arrange();
-    const x = d(), i = F.info(x, day()), all = F.buttons(x), meals = all.filter(b => b.kind === 'meal'), foods = all.filter(b => b.kind === 'food'), arr = () => link('Arrange', () => view({ arrange: true }));
+    const x = d(), i = F.info(x, day()), all = F.buttons(x, true), meals = all.filter(b => b.kind === 'meal'), foods = all.filter(b => b.kind === 'food'), arr = () => link('Arrange', () => view({ arrange: true })), n = i.entries.length;
     if (!x.foods.size && !x.first) return h('div', { class: 'card panel' }, h('h2', { text: 'Set up your foods' }), h('p', { class: 'small muted', text: 'Load the list made from your MacroFactor export. It brings your foods, meals and targets, and stays on this phone.' }), btn('Load my list', 'go', loadSheet), btn('Add foods one by one', '', () => foodSheet()), h('p', { class: 'small muted', text: 'Coming from another phone? Settings, Restore from an export brings everything back.' }));
-    const part = (name, list, first) => list.length || first ? h('div', { class: 'part' }, h('div', { class: 'parthead' }, h('h2', { text: name }), first ? arr() : null), h('div', { class: 'two' }, list.map(button))) : null;
-    return h('div', { class: 'cols food' }, h('div', { class: 'col' }, totals(i), v.day ? pastLine(i) : leftLine(), h('div', { class: 'three' }, btn('One-off', '', () => { if (sameDay()) oneSheet(); }), btn('New food', '', () => foodSheet()), btn('New meal', '', () => mealSheet())), meals.length ? part('Meals', meals, true) : null, part('Foods', foods, !meals.length)),
-      h('div', { class: 'col' }, ones(i), v.day ? null : pastRows()));
+    const part = (name, list) => { const head = h('div', { class: 'parthead' }, h('h2', { text: name })), two = h('div', { class: 'two' }, list.map(button)); return { list, head, two, el: h('div', { class: 'part' }, head, two) }; }, parts = [part('Meals', meals), part('Foods', foods)], none = h('div', { class: 'col' });
+    (meals.some(b => !b.off) ? parts[0] : parts[1]).head.append(arr());
+    // Only hides and shows what is there, so the field keeps its keyboard. While something is typed, single foods come first and hidden ones are found too.
+    const filter = q => {
+      v.find = q; let found = 0;
+      parts.forEach((p, a) => { let on = 0; p.list.forEach((b, c) => { const yes = q ? F.finds(q, b.name + ' ' + (b.brand || '')) : !b.off; p.two.children[c].hidden = !yes; on += yes; }); found += on; p.el.hidden = !on && (!!q || !a); p.el.classList.toggle('last', !!q && !a); });
+      none.hidden = !q || found > 0; none.replaceChildren(...(none.hidden ? [] : [h('p', { class: 'small muted', text: 'Nothing called “' + q + '” in your list.' }), btn('Add it as a new food', '', () => foodSheet(null, q))]));
+    };
+    // The results need the room above the keyboard: the field goes to the top of the screen, and the page stays long enough for that while it is used.
+    const col = h('div', { class: 'col' }), up = () => { if (document.activeElement === field_) bring(row); };
+    const field_ = search(v.find, filter, { onfocus: () => { col.classList.add('long'); field_.select(); up(); setTimeout(up, 350); } }), row = h('div', { class: 'find' }, field_, n ? h('button', { type: 'button', class: 'link jump', text: (v.day ? 'That day' : 'Ate today') + ' (' + n + ')', onclick: () => { bring(document.querySelector('.ate')); document.querySelector('.ate h2').focus({ preventScroll: true }); } }) : null);
+    col.append(...[totals(i), v.day ? pastLine(i) : leftLine(), h('div', { class: 'three' }, btn('One-off', '', () => { if (sameDay()) oneSheet(); }), btn('New food', '', () => foodSheet()), btn('New meal', '', () => mealSheet())), row, parts.map(p => p.el), none].flat(2).filter(Boolean)); filter(v.find);
+    return h('div', { class: 'cols food' }, col, h('div', { class: 'col' }, ate(i), v.day ? null : pastRows()));
+  }
+
+  // The day's calories as a thin line: blue, turning green over the second half, all green at the target, amber from a tenth over it. The words above it say the same.
+  let was = null;
+  function bar(part) {
+    const look = a => ({ width: Math.min(a, 1) * 100 + '%', backgroundColor: a > 1.1 ? 'var(--warn)' : 'color-mix(in oklab, var(--done) ' + Math.round(Math.min(1, Math.max(0, a * 2 - 1)) * 100) + '%, var(--blue))' }), fill = h('span'); Object.assign(fill.style, look(part));
+    if (was !== null && was !== part && fill.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) fill.animate([look(was), look(part)], { duration: 600, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });      // moves on from where he last saw it
+    was = part; return h('span', { class: 'kcalbar', 'aria-hidden': 'true' }, part > 0 ? fill : null);
   }
 
   // ---------- what the rest of the app shows ----------
   const entries = n => many(n, 'food entry', 'food entries');
   return {
     page, load: loadSheet, entries,
-    enter: () => { Object.assign(v, { day: null, arrange: false, more: false }); },
+    enter: () => { Object.assign(v, { day: null, arrange: false, more: false, find: '' }); },
     head: () => v.arrange ? { title: 'Arrange', back: '‹ Food', go: () => view({}) } : v.day ? { title: 'Food', back: '‹ Back to today’s food', go: () => view({}, true), date: long(v.day) } : { title: 'Food', back: '‹ Today', go: null },
-    tile: () => { const x = S.loaded ? F.info(d(), today()) : null; return tile('Food', '', [!x ? 'Can’t be read right now' : x.entries.length ? show(x, 'kcal') + ' kcal, ' + show(x, 'p') + ' g protein' : d().foods.size ? 'Nothing logged yet today' : 'Set up your foods'], () => { v.day = null; v.arrange = false; k.open('food'); }); },
+    tile: () => {
+      const x = S.loaded ? F.info(d(), today()) : null, t = x && x.target, el = tile('Food', '', [!x ? 'Can’t be read right now' : x.entries.length ? show(x, 'kcal') + (t ? ' of ' + fig(t.kcal) : '') + ' kcal, ' + show(x, 'p') + ' g protein' : d().foods.size ? 'Nothing logged yet today' : 'Set up your foods'], () => { v.day = null; v.arrange = false; v.find = ''; k.open('food'); });
+      if (t) el.append(bar(x.kcal / t.kcal)), el.classList.add('barred'); return el;
+    },
     // Targets that came with the week's plan. Already saved, or not readable: nothing to ask.
     offer: (raw, gone) => {
       let r; try { r = F.readList(raw, d()); } catch (e) { r = null; } if (!r || !r.target || r.sameTarget) { setTimeout(gone); return null; }

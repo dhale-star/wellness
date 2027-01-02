@@ -550,7 +550,7 @@
   }
 
   // ---------- food ----------
-  const food = window.FoodUI({ h, btn, link, sheet, closeSheet, toast, opts, group, once, tile, today, ui, open: p => open(p), go: p => go(p), render: () => render() });
+  const food = window.FoodUI({ h, btn, link, sheet, closeSheet, toast, opts, group, once, tile, today, clock, ui, open: p => open(p), go: p => go(p), render: () => render() });
 
   // ---------- history ----------
   const epLine = ep => (ep.woke ? 'Woke up with it, ' : '') + clock(ep.start) + ' to ' + (ep.open ? 'now' : ep.precision === 'unknown' ? 'end unknown' : (ep.precision === 'estimate' ? 'about ' : '') + (calDay(ep.start) === calDay(ep.end) ? clock(ep.end) : when(ep.end)));
@@ -697,7 +697,7 @@
     return h('div', { class: 'cols' }, h('div', { class: 'col' }, h('div', { class: 'card' }, h('h2', { text: 'Your data' }), h('p', { class: 'small muted', text: Store.count + ' entries on this phone. ' + (last ? 'Last export ' + when(last) + '.' : 'Not exported yet.') }), btn('Export', 'go', () => exportSheet()), btn('Restore from an export', '', restoreSheet)),
       h('div', { class: 'card' }, h('h2', { text: 'Mark a change' }), h('p', { class: 'small muted', text: 'A new treatment, chair or habit. The report compares before and after.' }), btn('Mark a change', '', () => markerSheet()))),
     h('div', { class: 'col' }, food.settings(), h('div', { class: 'card' }, h('h2', { text: 'Medicines' }), [...d.products.values()].map(p => btn(p.now.name, 'listbtn', () => productSheet(p.pid), mainIng(p.now) + (p.now.confirmed ? '' : ' · unconfirmed') + (p.now.hidden ? ' · hidden' : ''))), btn('Add a product', '', () => productSheet()), btn('Load a medicine list', '', setupSheet)),
-      h('div', { class: 'card' }, h('h2', { text: 'Start fresh' }), h('p', { class: 'small muted', text: 'For clearing practice entries.' }), btn('Erase Wellness entries', 'warn', eraseWellness), FoodStore.loaded && FoodStore.count ? btn('Erase food entries', 'warn', eraseFood) : null), h('p', { class: 'small muted', text: 'Food test, build 3. Wellness ' + Store.APP + '. A record, not medical advice.' })));
+      h('div', { class: 'card' }, h('h2', { text: 'Start fresh' }), h('p', { class: 'small muted', text: 'For clearing practice entries.' }), btn('Erase Wellness entries', 'warn', eraseWellness), FoodStore.loaded && FoodStore.count ? btn('Erase food entries', 'warn', eraseFood) : null), h('p', { class: 'small muted', text: 'Food test, build 4. Wellness ' + Store.APP + '. A record, not medical advice.' })));
   }
 
   // ---------- the copy for Training ----------
@@ -761,7 +761,7 @@
     const y = window.scrollY, sub = ui.tab === 'log' && ui.page;
     const bad = unsaved(Store, n => n + (n === 1 ? ' entry' : ' entries'), 'export now', () => exportSheet());
     const title = fh ? fh.title : sub ? { headache: 'Headache', medicine: 'Medicine' }[sub] : { log: 'Wellness', history: 'History', settings: 'Settings' }[ui.tab];
-    const browser = ui.tab === 'log' && !sub && !one ? h('p', { class: 'note', text: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'Food test, build 3. Only Food works here. Keep using your normal Wellness for checks, headaches and workouts.' : 'Food test: tap Share, then Add to Home Screen, and use the new icon. What you enter on this page stays on this page.' }) : null;
+    const browser = ui.tab === 'log' && !sub && !one ? h('p', { class: 'note', text: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'Food test, build 4. Only Food works here. Keep using your normal Wellness for checks, headaches and workouts.' : 'Food test: tap Share, then Add to Home Screen, and use the new icon. What you enter on this page stays on this page.' }) : null;
     const welcome = false ? h('div', { class: 'card panel' }, h('h2', { text: 'Set up your medicines' }), h('p', { class: 'small muted', text: 'Coming from Headache Log or another phone? Restore that export first, before you enter anything. It brings your medicines along.' }), btn('Restore from an export', '', restoreSheet), btn('Load my medicines', 'go', setupSheet)) : null;
     root.replaceChildren(h('main', { class: 'main' + (sub === 'headache' ? ' still' : '') }, header(title, lead || (sub ? h('button', { type: 'button', class: 'link', text: '‹ Today', onclick: () => open(null) }) : null), fh && fh.date), bad, unsaved(FoodStore, food.entries, 'export your food now', () => exportSheet(true)), h('div', { class: 'stack' }, browser, welcome, ui.tab === 'log' ? home() : ui.tab === 'history' ? history() : settings())),
       bar());
@@ -788,7 +788,7 @@
     if (!(one && window.Room.live() && ui.tab === 'log' && !ui.page && !ui.sheet && Store.loaded && !Store.unsaved && !FoodStore.pending)) { back(); return; }
     await leave(); back();                                 // during a workout, coming back to the Today screen opens Training
   });
-  setInterval(() => { if (document.visibilityState !== 'visible') return; closeOld(false); if (!ui.sheet) render(); }, 60000);
+  setInterval(() => { if (document.visibilityState !== 'visible') return; closeOld(false); if (!ui.sheet && document.activeElement.type !== 'search') render(); }, 60000);      // a redraw would close the keyboard in the middle of a search
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { worker = r; checkCopy(); }).catch(() => {});
