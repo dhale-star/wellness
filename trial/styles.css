@@ -47,6 +47,7 @@ html { scroll-padding-top: calc(96px + env(safe-area-inset-top)); }          /* 
 
 .btn { border: 0; background: var(--raised); border-radius: 12px; min-height: 48px; padding: 8px 12px; font-size: 16px; font-weight: 600; text-align: center; min-width: 0; overflow-wrap: anywhere; }
 .btn:active, .opt:active, .tile:active { filter: brightness(1.2); }
+a.btn { display: grid; place-items: center; text-decoration: none; color: inherit; }
 .btn.go { background: var(--blue-fill); color: var(--blue-ink); font-size: 17px; }
 .btn.med { min-height: 56px; font-size: 16px; }
 .btn.big { min-height: 96px; font-size: 20px; font-weight: 700; border-radius: 14px; }
