@@ -1,6 +1,6 @@
 // Service worker: keeps the app itself available offline.
 // Raise VERSION on every release (it must match APP in store.js) so phones pick up the new files.
-const VERSION = '1.1.0-test5';
+const VERSION = '1.1.0-test6';
 const PREFIX = 'welltrial-';
 const CACHE = PREFIX + VERSION;
 const SHELL = ['./', 'index.html', 'styles.css', 'room.js', 'questions.js', 'model.js', 'store.js', 'food-model.js', 'food-store.js', 'food.js', 'app.js', 'manifest.webmanifest',
